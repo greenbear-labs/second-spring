@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b0b1a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Second Spring: land on a dead planet and bring it back to life." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <title>Second Spring</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div class="hab">
+          <div class="hab-label">Habitability</div>
+          <div class="meter"><div class="meter-fill" id="habFill"></div><div class="meter-mark" id="habMark"></div></div>
+          <div class="hab-pct" id="habPct">0.0%</div>
+        </div>
+        <div id="nextGoal"></div>
+        <button id="settingsBtn" class="icon-btn" aria-label="Settings">&#9881;</button>
+      </header>
+      <main id="main">
+        <section id="stage">
+          <canvas id="globe" aria-label="Your planet. Tap or hold to vacuum dust."></canvas>
+          <div id="chips"></div>
+          <div id="status"></div>
+          <button id="hopper" aria-label="Hopper. Tap to refine dust into Matter.">
+            <span class="hopper-label">Hopper</span>
+            <span class="hopper-bar"><span id="hopperFill"></span></span>
+            <span class="hopper-text" id="hopperText"></span>
+          </button>
+          <div id="fx"></div>
+          <button id="meteor" aria-label="Meteor shard! Tap to catch it." hidden></button>
+        </section>
+        <section id="panel">
+          <nav id="tabs"></nav>
+          <div id="tabBody"></div>
+        </section>
+      </main>
+      <div id="overlay" hidden></div>
+      <div id="toast"></div>
+      <div id="rotate">
+        <div class="rotate-phone"></div>
+        <p>Turn your phone sideways to play</p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
