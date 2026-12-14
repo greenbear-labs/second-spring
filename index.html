@@ -7,14 +7,16 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="Second Spring: land on a dead planet and bring it back to life." />
+    <meta name="description" content="Second Spring: walk a dead little planet and bring it back to life." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>Second Spring</title>
-    <meta name="claude:search" content="A pixel-art incremental idle game about terraforming a dead, dusty planet. Tap the rotating globe to vacuum dust, refine it into Matter, buy vacuums and oxygen stations, and watch the brown haze clear into a blue sky. Retro chiptune music, upgrades, milestones and buried relics." />
+    <meta name="claude:search" content="A third-person pixel-art 3D game about terraforming a tiny dusty planet. Walk a little robot around the globe with a joystick, vacuum dust piles, carry them back to your lander to refine, and buy upgrades, helper bots and oxygen stations as the brown sky turns blue. Retro chiptune music, relics and milestones." />
   </head>
   <body>
     <div id="app">
+      <canvas id="view" aria-label="The planet. Walk with the joystick and hold the vacuum button to collect dust."></canvas>
+
       <header id="topbar">
         <div class="hab">
           <div class="hab-label">Habitability</div>
@@ -22,26 +24,33 @@
           <div class="hab-pct" id="habPct">0.0%</div>
         </div>
         <div id="nextGoal"></div>
+        <button id="logBtn" class="icon-btn" aria-label="Ship log and relics">&#9776;</button>
         <button id="settingsBtn" class="icon-btn" aria-label="Settings">&#9881;</button>
       </header>
-      <main id="main">
-        <section id="stage">
-          <canvas id="globe" aria-label="Your planet. Tap or hold to vacuum dust."></canvas>
-          <div id="chips"></div>
-          <div id="status"></div>
-          <button id="hopper" aria-label="Hopper. Tap to refine dust into Matter.">
-            <span class="hopper-label">Hopper</span>
-            <span class="hopper-bar"><span id="hopperFill"></span></span>
-            <span class="hopper-text" id="hopperText"></span>
-          </button>
-          <div id="fx"></div>
-          <button id="meteor" aria-label="Meteor shard! Tap to catch it." hidden></button>
-        </section>
-        <section id="panel">
-          <nav id="tabs"></nav>
-          <div id="tabBody"></div>
-        </section>
-      </main>
+
+      <div id="chips"></div>
+      <div id="tankBox">
+        <span class="tank-label">Tank</span>
+        <span class="tank-bar"><span id="tankFill"></span></span>
+        <span id="tankText"></span>
+      </div>
+      <div id="status"></div>
+      <div id="homeArrow" hidden><div class="arrow"></div><span id="homeText"></span></div>
+      <div id="hint"></div>
+
+      <div id="stick" aria-hidden="true"><div id="knob"></div></div>
+      <div id="actions">
+        <button id="baseBtn" class="act" hidden>Base</button>
+        <button id="buildBtn" class="act" hidden>Build</button>
+        <button id="suckBtn" class="act big" aria-label="Hold to vacuum">VAC</button>
+      </div>
+
+      <aside id="sheet" hidden>
+        <div class="sheet-head"><h2 id="sheetTitle"></h2><button id="sheetClose" class="icon-btn" aria-label="Close">&#10005;</button></div>
+        <div id="sheetBody"></div>
+      </aside>
+
+      <div id="fx"></div>
       <div id="overlay" hidden></div>
       <div id="toast"></div>
       <div id="rotate">

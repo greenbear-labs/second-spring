@@ -16,10 +16,14 @@
   "license": "ISC",
   "devDependencies": {
     "@fontsource/pixelify-sans": "^5.3.1",
+    "@types/three": "^0.170.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0",
     "vite-plugin-singlefile": "^2.3.4"
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "three": "^0.170.0"
+  }
 }

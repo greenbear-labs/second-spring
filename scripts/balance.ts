@@ -1,33 +1,33 @@
-// Headless balance check: a simple greedy bot plays the prototype and reports when goals are reached.
-import { GENERATORS, UPGRADES } from '../src/data.ts';
+// Headless balance check: a simple bot plays the walk-around prototype and reports when goals are reached.
+// Walking is modelled roughly: dust is sucked at 70% of the motor rate, and a trip home costs travel time.
+import { GEAR, MACHINES, TECH } from '../src/data.ts';
 import * as S from '../src/sim.ts';
 
-const tapsPerSecond = Number(process.argv[2] ?? 3);
+const tripDistance = Number(process.argv[2] ?? 14);
 const s = S.newState();
 const marks: Record<string, number> = {};
 const mark = (k: string, ok: boolean) => { if (ok && marks[k] === undefined) marks[k] = s.playTime; };
-let seed = 1; const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-for (let t = 0; t < 4 * 3600; t++) {
-  for (let i = 0; i < tapsPerSecond; i++) S.tap(s);
-  if (s.hopper >= S.hopperCap(s) * 0.9) S.refine(s);
-  S.tick(s, 1, [], rand);
-  for (const u of UPGRADES) if (S.phaseUnlocked(s, u.phase) && (!u.reveal || S.owned(s, u.reveal.gen) >= u.reveal.count)) S.buyUpgrade(s, u.id);
-  let best: string | undefined, bestV = 0;
-  for (const g of GENERATORS) {
-    if (!S.phaseUnlocked(s, g.phase)) continue;
-    const before = S.genRate(s, g.id) || 0;
-    s.gens[g.id] = S.owned(s, g.id) + 1; const after = S.genRate(s, g.id); s.gens[g.id]--;
-    const weight = g.makes === 'o2' ? 40 : 1;
-    const v = (after - before) * weight / S.genCost(g, S.owned(s, g.id));
-    if (v > bestV) { bestV = v; best = g.id; }
+let walking = 0;
+for (let t = 0; t < 3 * 3600; t++) {
+  if (walking > 0) walking--;
+  else {
+    S.collect(s, S.suckRate(s) * 0.7);
+    if (s.tank >= S.tankCap(s) && !S.hasTech(s, 'courier')) { walking = Math.round(2 * tripDistance / S.gear(s, 'speed')); S.deposit(s); }
   }
-  if (best) S.buyGen(s, best, 1);
-  mark('firstGen', S.owned(s, 'hand') > 0);
-  mark('autorefine', S.has(s, 'autorefine'));
+  S.tick(s, 1);
+  // Buy the cheapest available thing.
+  const options: [number, () => boolean][] = [];
+  for (const g of GEAR) if (!S.gearMaxed(s, g.id)) options.push([S.gearCost(s, g.id), () => S.buyGear(s, g.id)]);
+  for (const m of MACHINES) if (S.phaseUnlocked(s, m.phase)) options.push([S.machineCost(m, S.count(s, m.id)) * (m.kind === 'station' ? 0.5 : 1), () => S.buyMachine(s, m.id, [0, 0, 0])]);
+  for (const x of TECH) if (S.phaseUnlocked(s, x.phase) && !S.hasTech(s, x.id)) options.push([x.cost * 0.7, () => S.buyTech(s, x.id)]);
+  options.sort((a, b) => a[0] - b[0]);
+  options[0]?.[1]();
+  mark('firstHelper', S.count(s, 'crawler') > 0);
+  mark('courier', S.hasTech(s, 'courier'));
   mark('phase2', !!s.flags.phase2);
   mark('clearSky', S.atmosphere(s) >= 0.25);
   mark('hab20', S.habitability(s) >= 20);
   mark('hab30', S.habitability(s) >= 29.99);
 }
 for (const [k, v] of Object.entries(marks)) console.log(k.padEnd(12), (v / 60).toFixed(1), 'min');
-console.log('gens', JSON.stringify(s.gens));
+console.log('gear', JSON.stringify(s.gear), 'machines', JSON.stringify(s.machines));

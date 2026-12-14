@@ -1,11 +1,12 @@
 import '@fontsource/pixelify-sans/400.css';
 import '@fontsource/pixelify-sans/500.css';
 import './style.css';
-import { GENERATORS, LOG_LINES, MILESTONES, PHASE_UNLOCK, RELICS, UPGRADES } from './data.ts';
-import type { GeneratorDef, MilestoneDef } from './data.ts';
+import { GEAR, LOG_LINES, MACHINES, MILESTONES, PHASE_UNLOCK, RELICS, TECH, gearEffect } from './data.ts';
+import type { GearId, MilestoneDef } from './data.ts';
 import * as S from './sim.ts';
 import type { GameState } from './sim.ts';
-import { Globe } from './globe.ts';
+import { World } from './world.ts';
+import type { Input } from './world.ts';
 import { GameAudio } from './audio.ts';
 import type { Sfx } from './audio.ts';
 import { icon } from './icons.ts';
@@ -19,51 +20,56 @@ const el = (tag: string, cls = '', html = '') => {
   if (html) e.innerHTML = html;
   return e;
 };
+const touch = matchMedia('(pointer: coarse)').matches;
 
 let state: GameState = load() ?? S.newState();
-/** Set just before a reload that replaced or erased the save, so the old state is not written back. */
+const isNew = state.playTime === 0 && state.totalDust === 0;
 let leaving = false;
 const persist = () => { if (!leaving) save(state); };
-const isNew = state.playTime === 0 && state.taps === 0;
+
 const audio = new GameAudio();
 audio.musicOn = state.settings.music;
 audio.sfxOn = state.settings.sfx;
-const globe = new Globe($<HTMLCanvasElement>('globe'));
-
-type Tab = 'dust' | 'air' | 'log';
-let tab: Tab = 'dust';
-let seenAir = !!state.flags.seenAir;
-let flash = 0;
+if (state.flags.phase2) audio.layer = 2;
 const sfx = (k: Sfx) => audio.sfx(k);
+const world = new World($<HTMLCanvasElement>('view'), state);
+window.addEventListener('resize', () => world.resize());
 
 // ---------------------------------------------------------------- log, toast
 
-function log(key: keyof typeof LOG_LINES | string, text?: string) {
+function log(key: string, text?: string) {
   const line = text ?? LOG_LINES[key];
   if (!line) return;
   state.log.unshift({ t: state.playTime, text: line });
   state.log.length = Math.min(state.log.length, 60);
-  if (tab === 'log') structureKey = '';
 }
-
 function once(flag: string, fn: () => void) {
   if (state.flags[flag]) return;
   state.flags[flag] = true;
   fn();
 }
-
 function toast(text: string, ms = 2600) {
   const t = el('div', 'toast', text);
   $('toast').append(t);
   setTimeout(() => t.remove(), ms);
 }
+function floatText(text: string, color = 'var(--good)') {
+  const f = el('div', 'float', text);
+  f.style.color = color;
+  f.style.left = '50%';
+  f.style.top = '46%';
+  $('fx').append(f);
+  f.animate([{ transform: 'translate(-50%, 0)', opacity: 1 }, { transform: 'translate(-50%, -60px)', opacity: 0 }],
+    { duration: 1100, easing: 'steps(10)' }).onfinish = () => f.remove();
+}
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-// ---------------------------------------------------------------- overlays
+// ---------------------------------------------------------------- modals
 
 const queue: (() => void)[] = [];
 let overlayOpen = false;
 
-function showModal(build: (modal: HTMLElement, close: () => void) => void, onClose?: () => void) {
+function showModal(build: (modal: HTMLElement, close: () => void) => void) {
   const open = () => {
     overlayOpen = true;
     const ov = $('overlay');
@@ -73,7 +79,6 @@ function showModal(build: (modal: HTMLElement, close: () => void) => void, onClo
       ov.hidden = true;
       ov.innerHTML = '';
       overlayOpen = false;
-      onClose?.();
       const next = queue.shift();
       if (next) setTimeout(next, 250);
     };
@@ -84,13 +89,18 @@ function showModal(build: (modal: HTMLElement, close: () => void) => void, onClo
   if (overlayOpen) queue.push(open); else open();
 }
 
+const controlsHtml = () => touch
+  ? '<div class="controls"><b>Joystick</b><span>Push up to walk, sideways to turn</span><b>VAC</b><span>Hold to vacuum dust in front of you</span><b>Base</b><span>Walk home to unload your tank and shop</span></div>'
+  : '<div class="controls"><b>W A S D</b><span>Walk and turn (arrow keys work too)</span><b>Space</b><span>Hold to vacuum dust in front of you</span><b>E</b><span>Open the Base shop when you are home</span><b>B</b><span>Build menu, once you can make air</span></div>';
+
 function introModal() {
   showModal((m, close) => {
     m.innerHTML = `
       <div class="kicker">Ship log, day 1</div>
       <h2>GARDENER online</h2>
-      <p>You have landed on a dead, dusty world. One instruction is stored in your memory: <b>make it live</b>.</p>
-      <p>Tap or hold the planet to vacuum up dust. Refine it into Matter, then build machines that do the work for you.</p>
+      <p>You have landed on a dead, dusty little world. One instruction is stored in your memory: <b>make it live</b>.</p>
+      <p>Vacuum the dust piles, carry your full tank back to the Base, and turn the dust into Matter for upgrades and machines.</p>
+      ${controlsHtml()}
       <p class="kicker" style="margin-top:14px">Name this planet</p>
       <input type="text" id="pname" maxlength="24" value="${escapeHtml(state.planetName)}" />
       <div class="row"><button class="btn primary" id="begin">Begin</button></div>`;
@@ -108,14 +118,14 @@ function welcomeBackModal(r: ReturnType<typeof S.applyOffline>) {
   showModal((m, close) => {
     const gained = [
       r.matter > 0 ? `<li><b>${fmt(r.matter)}</b> Matter</li>` : '',
-      r.dust > 0 ? `<li><b>${fmt(r.dust)}</b> dust cleared</li>` : '',
+      r.dust > 0 ? `<li><b>${fmt(r.dust)}</b> dust cleared by your machines</li>` : '',
       r.o2 > 0 ? `<li><b>${fmt(r.o2)}</b> oxygen released</li>` : '',
     ].join('');
     m.innerHTML = `
-      <img class="shot" alt="" src="${globe.canvas.toDataURL()}" />
+      <img class="shot" alt="" src="${world.snapshot()}" />
       <div class="kicker">While you were away · ${fmtTime(r.seconds)}</div>
       <h2>${escapeHtml(state.planetName)} kept working</h2>
-      <ul>${gained || '<li>Nothing much. Build some machines first.</li>'}</ul>
+      <ul>${gained || '<li>Nothing yet. Helper machines keep working while you are away.</li>'}</ul>
       <p>Habitability <b>${r.habBefore.toFixed(1)}%</b> → <b>${r.habAfter.toFixed(1)}%</b></p>
       ${r.seconds > 2 * 3600 ? '<p class="stats">Machines work at full speed for 2 hours away, then half speed, up to 12 hours.</p>' : ''}
       <div class="row"><button class="btn primary" id="ok">Continue</button></div>`;
@@ -126,7 +136,7 @@ function welcomeBackModal(r: ReturnType<typeof S.applyOffline>) {
 function milestoneModal(ms: MilestoneDef) {
   sfx('milestone');
   showModal((m, close) => {
-    const shot = globe.canvas.toDataURL();
+    const shot = world.snapshot();
     m.innerHTML = `
       <img class="shot" alt="" src="${shot}" />
       <div class="kicker">Milestone · ${fmtTime(state.playTime)} played</div>
@@ -146,7 +156,7 @@ function relicModal(id: string) {
       <div class="kicker">Buried relic found · ${state.relics.length} of ${RELICS.length}</div>
       <h2>${r.name}</h2>
       <p><i>${r.text}</i></p>
-      <p class="stats">Every relic adds +5% to all production.</p>
+      <p class="stats">Every relic adds +5% to everything you and your machines make.</p>
       <div class="row"><button class="btn primary" id="ok">Keep it</button></div>`;
     m.querySelector<HTMLButtonElement>('#ok')!.onclick = close;
   });
@@ -159,17 +169,17 @@ function settingsModal() {
       <h2>Settings</h2>
       <div class="toggle-row"><span>Music</span><button class="btn" id="mus">${s.music ? 'On' : 'Off'}</button></div>
       <div class="toggle-row"><span>Sound effects</span><button class="btn" id="fx">${s.sfx ? 'On' : 'Off'}</button></div>
+      <p class="kicker" style="margin-top:14px">Controls</p>
+      ${controlsHtml()}
       <p class="kicker" style="margin-top:14px">Save</p>
-      <p class="stats">Your game saves itself every 30 seconds on this device. Copy the code below to back it up or move it.</p>
+      <p class="stats">The game saves itself every 30 seconds on this device. Copy this code to back it up or move it.</p>
       <textarea id="code" spellcheck="false"></textarea>
       <div class="row">
         <button class="btn" id="copy">Copy save code</button>
         <button class="btn" id="load">Load from code</button>
         <button class="btn danger" id="wipe">Start over</button>
       </div>
-      <p class="kicker" style="margin-top:14px">Stats</p>
-      <p class="stats">Planet <b>${escapeHtml(state.planetName)}</b> · Played <b>${fmtTime(state.playTime)}</b> · Taps <b>${fmt(state.taps)}</b> · Dust cleared <b>${fmt(state.totalDust)}</b> · Matter made <b>${fmt(state.totalMatter)}</b></p>
-      <p class="stats">Second Spring prototype, milestone 2. Music and sound are synthesised live.</p>
+      <p class="stats" style="margin-top:12px">Planet <b>${escapeHtml(state.planetName)}</b> · Played <b>${fmtTime(state.playTime)}</b> · Dust cleared <b>${fmt(state.totalDust)}</b> · Matter made <b>${fmt(state.totalMatter)}</b></p>
       <div class="row"><button class="btn primary" id="close">Close</button></div>`;
     const q = <T extends HTMLElement>(id: string) => m.querySelector<T>('#' + id)!;
     const code = q<HTMLTextAreaElement>('code');
@@ -200,24 +210,25 @@ function settingsModal() {
 
 async function shareCard(ms: MilestoneDef, shot: string) {
   const c = document.createElement('canvas');
-  c.width = 800; c.height = 420;
+  c.width = 960; c.height = 420;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#0b0b1a'; g.fillRect(0, 0, 800, 420);
+  g.fillStyle = '#0b0b1a'; g.fillRect(0, 0, 960, 420);
   g.imageSmoothingEnabled = false;
   const img = new Image();
   img.src = shot;
   await img.decode().catch(() => undefined);
-  g.drawImage(img, 20, 20, 380, 380);
-  g.fillStyle = '#9c97b4'; g.font = '20px "Pixelify Sans", monospace';
-  g.fillText('MILESTONE', 420, 90);
-  g.fillStyle = '#ffd166'; g.font = '42px "Pixelify Sans", monospace';
-  g.fillText(ms.title, 420, 140);
-  g.fillStyle = '#ece6d8'; g.font = '24px "Pixelify Sans", monospace';
-  g.fillText(state.planetName, 420, 200);
-  g.fillText(`Habitability ${S.habitability(state).toFixed(1)}%`, 420, 240);
-  g.fillText(`${fmtTime(state.playTime)} played`, 420, 280);
+  const w = 560, h = Math.round(560 * (img.height / img.width || 0.56));
+  g.drawImage(img, 20, (420 - h) / 2, w, h);
+  g.fillStyle = '#a8a3c0'; g.font = '20px "Pixelify Sans", monospace';
+  g.fillText('MILESTONE', 600, 90);
+  g.fillStyle = '#ffd166'; g.font = '38px "Pixelify Sans", monospace';
+  g.fillText(ms.title, 600, 136);
+  g.fillStyle = '#ece6d8'; g.font = '22px "Pixelify Sans", monospace';
+  g.fillText(state.planetName, 600, 196);
+  g.fillText(`Habitability ${S.habitability(state).toFixed(1)}%`, 600, 232);
+  g.fillText(`${fmtTime(state.playTime)} played`, 600, 268);
   g.fillStyle = '#86d67f'; g.font = '28px "Pixelify Sans", monospace';
-  g.fillText('Second Spring', 420, 370);
+  g.fillText('Second Spring', 600, 370);
   const blob: Blob | null = await new Promise((res) => c.toBlob(res, 'image/png'));
   if (!blob) return;
   const file = new File([blob], 'second-spring-milestone.png', { type: 'image/png' });
@@ -233,287 +244,169 @@ async function shareCard(ms: MilestoneDef, shot: string) {
   toast('Milestone card saved');
 }
 
-function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-}
-
-// ---------------------------------------------------------------- effects
-
-function floatText(x: number, y: number, text: string, color = '') {
-  const fx = $('fx');
-  const r = fx.getBoundingClientRect();
-  const f = el('div', 'float', text);
-  if (color) f.style.color = color;
-  f.style.left = `${x - r.left}px`;
-  f.style.top = `${y - r.top}px`;
-  fx.append(f);
-  f.animate([{ transform: 'translate(-50%, 0)', opacity: 1 }, { transform: 'translate(-50%, -48px)', opacity: 0 }],
-    { duration: 800, easing: 'steps(8)' }).onfinish = () => f.remove();
-}
-
-function motes(x: number, y: number, n: number) {
-  const fx = $('fx');
-  const r = fx.getBoundingClientRect();
-  const h = $('hopper').getBoundingClientRect();
-  const tx = h.left + h.width / 2 - r.left;
-  const ty = h.top + h.height / 2 - r.top;
-  for (let i = 0; i < n; i++) {
-    const m = el('div', 'mote');
-    const sx = x - r.left + (Math.random() - 0.5) * 24;
-    const sy = y - r.top + (Math.random() - 0.5) * 24;
-    m.style.left = `${sx}px`;
-    m.style.top = `${sy}px`;
-    fx.append(m);
-    m.animate([{ transform: 'translate(0,0)' }, { transform: `translate(${tx - sx}px, ${ty - sy}px) scale(0.5)` }],
-      { duration: 420 + Math.random() * 200, easing: 'ease-in', delay: i * 25 }).onfinish = () => m.remove();
-  }
-}
-
 // ---------------------------------------------------------------- input
 
-let holding = false;
-let holdTimer = 0;
-let lastPt = { x: 0, y: 0 };
-let lastFullNote = 0;
+const input: Input = { moveX: 0, moveY: 0, suck: false };
+const keys = new Set<string>();
+let stick = { x: 0, y: 0 };
+let suckHeld = false;
+let mouseSuck = false;
 
-function vacuumAt(x: number, y: number) {
-  const hit = globe.hit(x, y);
-  if (!hit) return;
-  globe.poke(hit.x, hit.y);
-  const got = S.tap(state);
-  once('firstTap', () => log('firstTap'));
-  if (got <= 0) {
-    sfx('full');
-    if (performance.now() - lastFullNote > 700) { lastFullNote = performance.now(); floatText(x, y, 'Hopper full!', 'var(--warn)'); }
-    once('hopperFull', () => log('hopperFull'));
-    return;
-  }
-  sfx('tap');
-  floatText(x, y, `+${fmt(got)}`);
-  if (!S.has(state, 'autorefine')) motes(x, y, 3);
-  maybeRelic(1 / 150);
+window.addEventListener('keydown', (e) => {
+  if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'TEXTAREA') return;
+  keys.add(e.code);
+  audio.start();
+  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'KeyE' && nearBase) openSheet('base');
+  if (e.code === 'KeyB' && state.flags.phase2) openSheet('build');
+  if (e.code === 'Escape') closeSheet();
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+const stickEl = $('stick');
+const knob = $('knob');
+let stickId = -1;
+function stickMove(e: PointerEvent) {
+  const r = stickEl.getBoundingClientRect();
+  let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+  let y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+  const len = Math.hypot(x, y);
+  if (len > 1) { x /= len; y /= len; }
+  stick = { x, y: -y };
+  knob.style.transform = `translate(${x * 38}px, ${y * 38}px)`;
+}
+stickEl.addEventListener('pointerdown', (e) => { audio.start(); stickId = e.pointerId; stickEl.setPointerCapture(e.pointerId); stickMove(e); });
+stickEl.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) stickMove(e); });
+const stickEnd = (e: PointerEvent) => { if (e.pointerId !== stickId) return; stickId = -1; stick = { x: 0, y: 0 }; knob.style.transform = ''; };
+stickEl.addEventListener('pointerup', stickEnd);
+stickEl.addEventListener('pointercancel', stickEnd);
+
+const suckBtn = $('suckBtn');
+suckBtn.addEventListener('pointerdown', (e) => { audio.start(); suckBtn.setPointerCapture(e.pointerId); suckHeld = true; });
+const suckEnd = () => { suckHeld = false; };
+suckBtn.addEventListener('pointerup', suckEnd);
+suckBtn.addEventListener('pointercancel', suckEnd);
+suckBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+const view = $('view');
+view.addEventListener('pointerdown', (e) => { audio.start(); if (e.pointerType === 'mouse') { mouseSuck = true; view.setPointerCapture(e.pointerId); } });
+view.addEventListener('pointerup', () => { mouseSuck = false; });
+
+function readInput() {
+  const k = (...codes: string[]) => codes.some((c) => keys.has(c));
+  const kx = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
+  const ky = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0);
+  input.moveX = kx || stick.x;
+  input.moveY = ky || (Math.abs(stick.y) > 0.15 ? stick.y : 0);
+  input.suck = suckHeld || mouseSuck || k('Space', 'KeyJ');
+  suckBtn.classList.toggle('on', input.suck);
 }
 
-const globeEl = $('globe');
-globeEl.addEventListener('pointerdown', (e) => {
-  audio.start();
-  globeEl.setPointerCapture(e.pointerId);
-  holding = true;
-  lastPt = { x: e.clientX, y: e.clientY };
-  vacuumAt(e.clientX, e.clientY);
-  clearInterval(holdTimer);
-  holdTimer = window.setInterval(() => { if (holding) vacuumAt(lastPt.x, lastPt.y); }, 160);
-});
-globeEl.addEventListener('pointermove', (e) => { if (holding) lastPt = { x: e.clientX, y: e.clientY }; });
-const endHold = () => { holding = false; clearInterval(holdTimer); };
-globeEl.addEventListener('pointerup', endHold);
-globeEl.addEventListener('pointercancel', endHold);
-globeEl.addEventListener('contextmenu', (e) => e.preventDefault());
-
-$('hopper').addEventListener('click', () => {
-  audio.start();
-  if (S.has(state, 'autorefine')) return;
-  if (state.hopper <= 0) { sfx('deny'); return; }
-  const got = S.refine(state);
-  sfx('refine');
-  const r = $('hopper').getBoundingClientRect();
-  floatText(r.left + r.width / 2, r.top, `+${fmt(got)} Matter`, 'var(--good)');
-  once('firstRefine', () => log('firstRefine'));
-});
-
+$('baseBtn').addEventListener('click', () => { audio.start(); openSheet('base'); });
+$('buildBtn').addEventListener('click', () => { audio.start(); openSheet('build'); });
+$('sheetClose').addEventListener('click', () => closeSheet());
 $('settingsBtn').addEventListener('click', () => { audio.start(); settingsModal(); });
-document.addEventListener('pointerdown', () => audio.start(), { once: true });
+$('logBtn').addEventListener('click', () => { audio.start(); openSheet('log'); });
 
-// ---------------------------------------------------------------- relics & meteors
+// ---------------------------------------------------------------- shop sheets
 
-function maybeRelic(chance: number) {
-  const left = RELICS.filter((r) => !state.relics.includes(r.id) && S.phaseUnlocked(state, r.phase));
-  if (!left.length || state.playTime < 90 || Math.random() >= chance) return;
-  const r = left[0];
-  state.relics.push(r.id);
-  log('relic', `Relic found: ${r.name}.`);
-  relicModal(r.id);
+type Sheet = 'base' | 'build' | 'log' | null;
+let sheet: Sheet = null;
+let sheetKey = '';
+let nearBase = false;
+
+function openSheet(which: Exclude<Sheet, null>) {
+  if (which === 'base' && !nearBase) { toast('Walk back to the Base to shop'); return; }
+  sheet = which;
+  sheetKey = '';
+  $('sheet').hidden = false;
+  document.documentElement.style.setProperty('--accent', which === 'build' ? 'var(--air)' : which === 'log' ? 'var(--warn)' : 'var(--dust)');
+}
+function closeSheet() { sheet = null; $('sheet').hidden = true; }
+
+function itemButton(opts: { icon?: string; lvl?: string; name: string; desc: string; data: string; onBuy: () => boolean; sound?: Sfx }) {
+  const b = el('button', 'item') as HTMLButtonElement;
+  b.dataset.item = opts.data;
+  b.innerHTML = `${opts.icon ? `<img class="ico" alt="" src="${opts.icon}" />` : `<span class="lvl" data-v="lvl">${opts.lvl ?? ''}</span>`}
+    <div><div class="name">${opts.name}</div><div class="desc">${opts.desc}</div><div class="desc" data-v="info"></div></div>
+    <div class="right"><div class="count" data-v="count"></div><div class="cost" data-v="cost"></div></div>`;
+  b.onclick = () => {
+    if (opts.onBuy()) { sfx(opts.sound ?? 'buy'); sheetKey = ''; } else sfx('deny');
+  };
+  return b;
 }
 
-let meteorUntil = 0;
-const meteorEl = $<HTMLButtonElement>('meteor');
-function spawnMeteor() {
-  const stage = $('stage').getBoundingClientRect();
-  meteorEl.hidden = false;
-  meteorEl.style.left = `${20 + Math.random() * (stage.width - 90)}px`;
-  meteorEl.style.top = `${50 + Math.random() * (stage.height - 140)}px`;
-  meteorEl.animate([{ transform: 'translate(-30px, -20px)' }, { transform: 'translate(30px, 20px)' }],
-    { duration: 12000, easing: 'linear' });
-  meteorUntil = state.playTime + 12;
-}
-meteorEl.addEventListener('click', (e) => {
-  audio.start();
-  meteorEl.hidden = true;
-  sfx('meteor');
-  once('meteor', () => log('meteor'));
-  if (Math.random() < 0.5 && (S.dustRate(state, false) > 0)) {
-    state.frenzyUntil = state.playTime + 60;
-    floatText(e.clientX, e.clientY, 'SURGE x7!', 'var(--warn)');
-    toast('Meteor surge: everything x7 for 60 seconds');
-  } else {
-    const gain = Math.max(25, (S.matterRate(state) || S.dustRate(state, false)) * 90 + state.matter * 0.05);
-    state.matter += gain;
-    state.totalMatter += gain;
-    floatText(e.clientX, e.clientY, `+${fmt(gain)} Matter`, 'var(--warn)');
-  }
-  state.nextMeteor = state.playTime + 150 + Math.random() * 150;
-});
-
-// ---------------------------------------------------------------- panel rendering
-
-let structureKey = '';
-
-function genVisible(g: GeneratorDef, i: number, list: GeneratorDef[]) {
-  return i === 0 || S.owned(state, g.id) > 0 || S.owned(state, list[i - 1].id) > 0;
-}
-
-function upgradeVisible(id: string) {
-  const u = UPGRADES.find((x) => x.id === id)!;
-  return S.phaseUnlocked(state, u.phase) && !S.has(state, u.id) && (!u.reveal || S.owned(state, u.reveal.gen) >= u.reveal.count);
-}
-
-function computeKey() {
-  const gens = GENERATORS.filter((g) => {
-    const list = GENERATORS.filter((x) => x.phase === g.phase);
-    return genVisible(g, list.indexOf(g), list);
-  }).map((g) => g.id);
-  const ups = UPGRADES.filter((u) => upgradeVisible(u.id)).map((u) => u.id);
-  return [tab, state.buyAmount, state.flags.phase2, gens.join(), ups.join(), state.upgrades.length, state.relics.length].join('|');
-}
-
-function renderTabs() {
-  const nav = $('tabs');
-  nav.innerHTML = '';
-  const tabs: [Tab, string, string][] = [['dust', 'Dust', 'var(--dust)']];
-  if (state.flags.phase2) tabs.push(['air', 'Air', 'var(--air)']);
-  tabs.push(['log', 'Log', 'var(--warn)']);
-  for (const [id, label, color] of tabs) {
-    const b = el('button', 'tab' + (tab === id ? ' on' : ''), label);
-    b.style.setProperty('--tab-color', color);
-    if (id === 'air' && !seenAir) b.append(el('span', 'new', 'NEW'));
-    b.onclick = () => {
-      tab = id;
-      if (id === 'air') { seenAir = true; state.flags.seenAir = true; }
-      document.documentElement.style.setProperty('--accent', color);
-      structureKey = '';
-    };
-    nav.append(b);
-  }
-}
-
-function renderPhase(phase: 1 | 2) {
-  const body = $('tabBody');
-  const title = phase === 1 ? 'Clear the Dust' : 'Make Air';
-  const meterLabel = phase === 1 ? 'Ground' : 'Atmosphere';
-  const head = el('div', 'phase-head', `
-    <h2>${title}</h2>
-    <div class="submeter">${meterLabel} <div class="meter"><div class="meter-fill" data-v="submeter"></div></div><span data-v="subpct"></span></div>`);
-  body.append(head);
-
-  if (phase === 2) {
-    const v = el('div', 'vent', `
-      <label><span>Vent rate</span><span data-v="vent"></span></label>
-      <input type="range" min="1" max="2.5" step="0.1" value="${state.vent}" aria-label="Vent rate" />
-      <div class="risk" data-v="risk"></div>`);
-    const input = v.querySelector('input')!;
-    input.oninput = () => { state.vent = Number(input.value); };
-    body.append(v);
-  }
-
-  const amt = el('div', 'buyamt');
-  for (const [n, label] of [[1, 'x1'], [10, 'x10'], [0, 'Max']] as const) {
-    const b = el('button', state.buyAmount === n ? 'on' : '', label);
-    b.onclick = () => { state.buyAmount = n; structureKey = ''; };
-    amt.append(b);
-  }
-  const h = el('h3', '', phase === 1 ? 'Vacuums' : 'Oxygen stations');
-  h.style.display = 'flex';
-  h.style.justifyContent = 'space-between';
-  h.style.alignItems = 'center';
-  h.append(amt);
-  body.append(h);
-
-  const list = GENERATORS.filter((g) => g.phase === phase);
-  list.forEach((g, i) => {
-    if (!genVisible(g, i, list)) return;
-    const b = el('button', 'gen') as HTMLButtonElement;
-    b.dataset.gen = g.id;
-    b.innerHTML = `
-      <img class="ico" alt="" src="${icon(g.id)}" />
-      <div><div class="name">${g.name}</div><div class="desc">${g.desc}</div><div class="rate" data-v="rate"></div></div>
-      <div class="right"><div class="count" data-v="count"></div><div class="cost" data-v="cost"></div></div>`;
-    b.onclick = () => {
-      const n = buyCount(g);
-      if (n > 0 && S.buyGen(state, g.id, n)) {
-        sfx('buy');
-        if (g.id === 'hand') once('firstGen', () => log('firstGen'));
-        if (g.id === 'pod') once('firstPod', () => log('firstPod'));
-      } else sfx('deny');
-    };
-    body.append(b);
-  });
-
-  const ups = UPGRADES.filter((u) => u.phase === phase && upgradeVisible(u.id));
-  if (ups.length) {
-    body.append(el('h3', '', 'Upgrades'));
-    const grid = el('div', 'upgrades');
-    for (const u of ups) {
-      const b = el('button', 'upg') as HTMLButtonElement;
-      b.dataset.upg = u.id;
-      b.innerHTML = `<div class="name">${u.name}</div><div class="desc">${u.desc}</div><div class="cost">${fmt(u.cost)} Matter</div>`;
-      b.onclick = () => {
-        if (S.buyUpgrade(state, u.id)) {
-          sfx('upgrade');
-          toast(`${u.name} installed`);
-          if (u.id === 'autorefine') { log('autorefine'); S.refine(state); }
-        } else sfx('deny');
-      };
-      grid.append(b);
+function renderSheet() {
+  if (!sheet) return;
+  const key = [sheet, state.tech.join(), state.flags.phase2, Object.values(state.machines).join(), state.relics.length, state.log.length].join('|');
+  if (key === sheetKey) return;
+  sheetKey = key;
+  const body = $('sheetBody');
+  const scroll = body.scrollTop;
+  body.innerHTML = '';
+  if (sheet === 'base') {
+    $('sheetTitle').textContent = 'Base';
+    body.append(el('h3', '', 'Your gear'));
+    for (const g of GEAR) {
+      body.append(itemButton({
+        lvl: String(state.gear[g.id]), name: g.name, desc: g.desc, data: 'gear:' + g.id,
+        onBuy: () => S.buyGear(state, g.id), sound: 'upgrade',
+      }));
     }
-    body.append(grid);
+    body.append(el('h3', '', 'Helper machines'));
+    for (const m of MACHINES.filter((x) => x.kind === 'helper')) {
+      body.append(itemButton({
+        icon: icon(m.id), name: m.name, desc: m.desc, data: 'machine:' + m.id,
+        onBuy: () => {
+          const ok = S.buyMachine(state, m.id);
+          if (ok && m.id === 'crawler') once('firstHelper', () => log('firstHelper'));
+          return ok;
+        },
+      }));
+    }
+    const techs = TECH.filter((t) => S.phaseUnlocked(state, t.phase) && !S.hasTech(state, t.id));
+    if (techs.length) {
+      body.append(el('h3', '', 'Research'));
+      for (const t of techs) {
+        body.append(itemButton({
+          lvl: '★', name: t.name, desc: t.desc, data: 'tech:' + t.id, sound: 'upgrade',
+          onBuy: () => {
+            const ok = S.buyTech(state, t.id);
+            if (ok) { toast(`${t.name} ready`); if (t.id === 'courier') log('courier'); }
+            return ok;
+          },
+        }));
+      }
+    }
+  } else if (sheet === 'build') {
+    $('sheetTitle').textContent = 'Build here';
+    body.append(el('p', 'stats', 'Stations are built right in front of you. They make oxygen forever, even while you are away.'));
+    for (const m of MACHINES.filter((x) => x.kind === 'station')) {
+      body.append(itemButton({
+        icon: icon(m.id), name: m.name, desc: m.desc, data: 'machine:' + m.id,
+        onBuy: () => {
+          const ok = S.buyMachine(state, m.id, world.buildSpot());
+          if (ok) { once('firstStation', () => log('firstStation')); toast(`${m.name} built`); }
+          return ok;
+        },
+      }));
+    }
+  } else {
+    $('sheetTitle').textContent = 'Ship log';
+    const found = state.relics.length;
+    body.append(el('h3', '', `Relics · ${found} of ${RELICS.length} · +${found * 5}% to everything`));
+    for (const r of RELICS) {
+      if (state.relics.includes(r.id)) body.append(el('div', 'relic', `<div class="name">${r.name}</div><div>${r.text}</div>`));
+      else body.append(el('div', 'relic unknown', S.phaseUnlocked(state, r.phase) ? 'Still buried. Watch for a glinting dust pile.' : 'Unknown.'));
+    }
+    body.append(el('h3', '', 'Log'));
+    for (const l of state.log) {
+      const line = el('div', 'log-line');
+      line.append(el('time', '', fmtTime(l.t)), document.createTextNode(l.text));
+      body.append(line);
+    }
   }
-  const owned = UPGRADES.filter((u) => u.phase === phase && S.has(state, u.id));
-  if (owned.length) body.append(el('div', 'owned-upgrades', `Installed: ${owned.map((u) => u.name).join(', ')}`));
-}
-
-function renderLog() {
-  const body = $('tabBody');
-  const found = state.relics.length;
-  body.append(el('h3', '', `Relics · ${found} of ${RELICS.length} · +${found * 5}% production`));
-  for (const r of RELICS) {
-    if (state.relics.includes(r.id)) body.append(el('div', 'relic', `<div class="name">${r.name}</div><div>${r.text}</div>`));
-    else body.append(el('div', 'relic unknown', S.phaseUnlocked(state, r.phase) ? 'Still buried somewhere. Keep vacuuming.' : 'Unknown.'));
-  }
-  body.append(el('h3', '', 'Ship log'));
-  for (const l of state.log) {
-    const line = el('div', 'log-line');
-    line.append(el('time', '', fmtTime(l.t)), document.createTextNode(l.text));
-    body.append(line);
-  }
-}
-
-function renderPanel() {
-  const key = computeKey();
-  if (key === structureKey) return;
-  structureKey = key;
-  const scroll = $('tabBody').scrollTop;
-  renderTabs();
-  $('tabBody').innerHTML = '';
-  if (tab === 'dust') renderPhase(1);
-  else if (tab === 'air') renderPhase(2);
-  else renderLog();
-  $('tabBody').scrollTop = scroll;
-}
-
-function buyCount(g: GeneratorDef) {
-  const have = S.owned(state, g.id);
-  if (state.buyAmount === 0) return S.maxAffordable(g, have, state.matter);
-  return S.genCost(g, have, state.buyAmount) <= state.matter ? state.buyAmount : 0;
+  body.scrollTop = scroll;
 }
 
 function setText(root: ParentNode, key: string, text: string) {
@@ -521,82 +414,91 @@ function setText(root: ParentNode, key: string, text: string) {
   if (n && n.textContent !== text) n.textContent = text;
 }
 
-function updateValues() {
-  const body = $('tabBody');
-  const phase = tab === 'air' ? 2 : 1;
-  const sub = phase === 1 ? S.groundCleared(state) : S.atmosphere(state);
-  const fill = body.querySelector<HTMLElement>('[data-v="submeter"]');
-  if (fill) fill.style.width = `${sub * 100}%`;
-  setText(body, 'subpct', `${(sub * 100).toFixed(1)}%`);
-  if (tab === 'air') {
-    setText(body, 'vent', `${state.vent.toFixed(1)}x output`);
-    const per = 0.006 * Math.pow(state.vent - 1, 2);
-    setText(body, 'risk', state.vent <= 1 ? 'Safe. No storms at this rate.'
-      : `Storm risk: about one every ${fmtTime(1 / per)}. Storms cut station output for 30 seconds.`);
-  }
-  body.querySelectorAll<HTMLButtonElement>('.gen').forEach((b) => {
-    const g = S.genDef(b.dataset.gen!);
-    const have = S.owned(state, g.id);
-    const n = buyCount(g);
-    const shown = state.buyAmount === 0 ? Math.max(1, n) : state.buyAmount;
-    const cost = S.genCost(g, have, shown);
-    b.classList.toggle('can', n > 0);
-    setText(b, 'count', String(have));
-    setText(b, 'cost', `${state.buyAmount === 0 ? `x${shown} ` : ''}${fmt(cost)} Matter`);
-    const unit = g.makes === 'dust' ? 'dust' : 'O2';
-    const each = have ? S.genRate(state, g.id) / have : g.rate;
-    const next = S.nextMilestoneCount(have);
-    setText(b, 'rate', `${fmt(each)} ${unit}/s each${have ? ` · ${fmt(S.genRate(state, g.id))}/s total` : ''}${next ? ` · x2 at ${next}` : ''}`);
-  });
-  body.querySelectorAll<HTMLButtonElement>('.upg').forEach((b) => {
-    const u = UPGRADES.find((x) => x.id === b.dataset.upg)!;
-    b.classList.toggle('can', u.cost <= state.matter);
+function updateSheet() {
+  if (!sheet) return;
+  if (sheet === 'base' && !nearBase) { closeSheet(); return; }
+  $('sheetBody').querySelectorAll<HTMLButtonElement>('.item').forEach((b) => {
+    const [kind, id] = b.dataset.item!.split(':');
+    if (kind === 'gear') {
+      const g = id as GearId;
+      const maxed = S.gearMaxed(state, g);
+      const cost = S.gearCost(state, g);
+      b.classList.toggle('can', !maxed && cost <= state.matter);
+      b.classList.toggle('done', maxed);
+      setText(b, 'lvl', String(state.gear[g]));
+      const now = gearEffect[g](state.gear[g]);
+      const next = gearEffect[g](state.gear[g] + 1);
+      const unit = { suction: ' dust/s', tank: ' dust', nozzle: ' m reach', speed: ' m/s', refine: ' Matter per dust' }[g];
+      setText(b, 'info', maxed ? `${fmt(now)}${unit} · max level` : `${fmt(now)} → ${fmt(next)}${unit}`);
+      setText(b, 'cost', maxed ? 'MAX' : `${fmt(cost)} Matter`);
+    } else if (kind === 'machine') {
+      const def = S.machine(id);
+      const have = S.count(state, id);
+      const cost = S.machineCost(def, have);
+      b.classList.toggle('can', cost <= state.matter);
+      setText(b, 'count', String(have));
+      setText(b, 'cost', `${fmt(cost)} Matter`);
+      const unit = def.kind === 'helper' ? 'dust/s' : 'O2/s';
+      const nd = S.nextDoubling(have);
+      setText(b, 'info', `${have ? `${fmt(S.machineRate(state, id))} ${unit} total` : `${fmt(def.rate)} ${unit} each`}${nd ? ` · x2 at ${nd}` : ''}`);
+    } else if (kind === 'tech') {
+      const t = TECH.find((x) => x.id === id)!;
+      b.classList.toggle('can', t.cost <= state.matter);
+      setText(b, 'cost', `${fmt(t.cost)} Matter`);
+    }
   });
 }
 
-function updateHud() {
+// ---------------------------------------------------------------- HUD
+
+function updateHud(homeAngle: number, homeDistance: number) {
   const hab = S.habitability(state);
   $('habFill').style.width = `${Math.min(100, hab)}%`;
   $('habPct').textContent = `${hab.toFixed(1)}%`;
-  const target = state.flags.phase2 ? PHASE_UNLOCK[3] : PHASE_UNLOCK[2];
-  $('habMark').style.left = `${target}%`;
+  $('habMark').style.left = `${state.flags.phase2 ? PHASE_UNLOCK[3] : PHASE_UNLOCK[2]}%`;
   $('nextGoal').textContent = !state.flags.phase2
-    ? `Next: clear the dust to reach ${PHASE_UNLOCK[2]}% and unlock Make Air`
-    : hab < PHASE_UNLOCK[3]
-      ? `Next: ${PHASE_UNLOCK[3]}% Habitability. Bring Water is coming in the next build`
-      : 'Prototype goal reached. Keep going for a fully blue sky (30%)';
+    ? `Clear dust to reach ${PHASE_UNLOCK[2]}% and unlock Make Air`
+    : hab < PHASE_UNLOCK[3] ? `Reach ${PHASE_UNLOCK[3]}%: Bring Water comes in the next build` : 'Prototype goal reached! Go for a fully blue sky (30%)';
 
-  // Resource chips
-  const chips: string[] = [
-    `<div class="chip"><i style="background:var(--good)"></i><b>${fmt(state.matter)}</b><small>Matter${S.matterRate(state) ? ` +${fmt(S.matterRate(state))}/s` : ''}</small></div>`,
-    `<div class="chip"><i style="background:var(--dust)"></i><b>${fmt(S.dustRate(state))}</b><small>dust/s</small></div>`,
-  ];
-  if (state.flags.phase2) chips.push(`<div class="chip"><i style="background:var(--air)"></i><b>${fmt(state.totalO2)}</b><small>O2 +${fmt(S.o2Rate(state))}/s</small></div>`);
+  const rate = S.helperDustRate(state) * S.refineYield(state);
+  const chips = [`<div class="chip"><i style="background:var(--good)"></i><b>${fmt(state.matter)}</b><small>Matter${rate ? ` +${fmt(rate)}/s` : ''}</small></div>`];
+  if (state.flags.phase2) chips.push(`<div class="chip"><i style="background:var(--air)"></i><b>${fmt(state.totalO2)}</b><small>O2${S.o2Rate(state) ? ` +${fmt(S.o2Rate(state))}/s` : ''}</small></div>`);
   const html = chips.join('');
   if ($('chips').innerHTML !== html) $('chips').innerHTML = html;
 
-  // Hopper
-  const auto = S.has(state, 'autorefine');
-  const cap = S.hopperCap(state);
-  $('hopper').classList.toggle('auto', auto);
-  $('hopper').classList.toggle('full', !auto && state.hopper >= cap - 1e-9);
-  $('hopperFill').style.width = auto ? '100%' : `${(state.hopper / cap) * 100}%`;
-  $('hopperText').textContent = auto ? 'Auto-refining' : `${fmt(state.hopper)} / ${fmt(cap)} · tap to refine`;
+  const cap = S.tankCap(state);
+  const full = state.tank >= cap;
+  $('tankFill').style.width = `${(state.tank / cap) * 100}%`;
+  $('tankText').textContent = `${fmt(state.tank)} / ${fmt(cap)}`;
+  $('tankBox').classList.toggle('full', full);
 
-  // Status pills
   const pills: string[] = [];
-  if (S.frenzy(state) > 1) pills.push(`<div class="status-pill" style="color:var(--warn)">Surge x7 · ${Math.ceil(state.frenzyUntil - state.playTime)}s</div>`);
-  if (S.storming(state)) pills.push(`<div class="status-pill" style="color:var(--air)">Storm · stations at ${Math.round((1 - state.stormLoss) * 100)}% · ${Math.ceil(state.stormUntil - state.playTime)}s</div>`);
+  if (S.frenzy(state) > 1) pills.push(`<div class="status-pill" style="color:var(--warn)">Meteor surge x7 · ${Math.ceil(state.frenzyUntil - state.playTime)}s</div>`);
+  if (world.meteorActive) pills.push('<div class="status-pill" style="color:var(--warn)">Meteor shard nearby! Find the light</div>');
   const ph = pills.join('');
   if ($('status').innerHTML !== ph) $('status').innerHTML = ph;
+
+  const showArrow = !nearBase && (full || (state.tank > cap * 0.6 && homeDistance > 10)) && !S.hasTech(state, 'courier');
+  $('homeArrow').hidden = !showArrow;
+  if (showArrow) {
+    ($('homeArrow').firstElementChild as HTMLElement).style.transform = `rotate(${homeAngle}rad)`;
+    $('homeText').textContent = `Base ${Math.round(homeDistance)} m`;
+  }
+  $('baseBtn').hidden = !nearBase;
+  $('buildBtn').hidden = !state.flags.phase2;
+
+  const hint = full && !S.hasTech(state, 'courier') ? 'Tank full! Follow the arrow back to Base'
+    : nearBase ? (touch ? 'Tap Base to upgrade and buy machines' : 'Press E to open the Base shop')
+      : state.totalDust < 30 ? (touch ? 'Walk to a dust pile and hold VAC' : 'Walk to a dust pile with WASD and hold Space')
+        : state.flags.phase2 && !state.stations.length ? 'Tap Build to place an oxygen station' : '';
+  if ($('hint').textContent !== hint) $('hint').textContent = hint;
 }
 
-// ---------------------------------------------------------------- milestones
+// ---------------------------------------------------------------- milestones & events
 
 function checkMilestones() {
   const g = S.groundCleared(state);
   const a = S.atmosphere(state);
-  const hab = S.habitability(state);
   const hit = (id: string, ok: boolean) => {
     if (!ok || state.milestones.includes(id)) return;
     state.milestones.push(id);
@@ -606,29 +508,75 @@ function checkMilestones() {
   hit('ground50', g >= 0.5);
   hit('clearsky', a >= 0.25);
   hit('ground100', g >= 1);
-  hit('proto', hab >= PHASE_UNLOCK[3]);
+  hit('proto', S.habitability(state) >= PHASE_UNLOCK[3]);
   hit('bluesky', a >= 1);
   if (state.flags.phase2 && a >= 0.1) once('signal', () => log('signal'));
 }
 
-function handleEvents(events: string[]) {
+let suckSound = 0;
+let fullNoted = false;
+let nextMeteor = state.playTime + 120 + Math.random() * 120;
+let nextRelicTry = state.playTime + 90;
+
+function handle(ev: ReturnType<World['update']>, events: string[], dt: number) {
+  if (ev.sucked > 0) {
+    once('firstSuck', () => log('firstSuck'));
+    suckSound -= dt;
+    if (suckSound <= 0) { sfx('tap'); suckSound = 0.11; }
+  }
+  if (ev.tankFull && !fullNoted && !S.hasTech(state, 'courier')) {
+    fullNoted = true;
+    sfx('full');
+    once('tankFull', () => log('tankFull'));
+  }
+  if (state.tank < S.tankCap(state)) fullNoted = false;
+  if (ev.deposited > 0) {
+    sfx('refine');
+    floatText(`+${fmt(ev.deposited)} Matter`);
+    once('firstDeposit', () => { log('firstDeposit'); toast(touch ? 'Tap Base to spend Matter' : 'Press E to spend Matter'); });
+  }
+  if (ev.nearBase !== nearBase) nearBase = ev.nearBase;
+  if (ev.relic) {
+    state.relics.push(ev.relic);
+    log('relic', `Relic found: ${RELICS.find((r) => r.id === ev.relic)!.name}.`);
+    relicModal(ev.relic);
+  }
+  if (ev.meteor) {
+    sfx('meteor');
+    once('meteor', () => log('meteor'));
+    if (Math.random() < 0.5) {
+      state.frenzyUntil = state.playTime + 60;
+      toast('Meteor surge: everything x7 for 60 seconds');
+    } else {
+      const gain = Math.max(40, S.helperDustRate(state, false) * S.refineYield(state) * 120 + state.matter * 0.08 + S.gearCost(state, 'suction') * 0.5);
+      state.matter += gain;
+      state.totalMatter += gain;
+      floatText(`+${fmt(gain)} Matter`, 'var(--warn)');
+    }
+  }
   for (const e of events) {
     if (e === 'phase2') {
       log('phase2');
       state.milestones.push('phase2');
       milestoneModal(MILESTONES.phase2);
       audio.layer = 2;
-      structureKey = '';
+      sheetKey = '';
     }
-    if (e === 'storm') {
-      sfx('storm');
-      flash = 1;
-      $('stage').classList.remove('shake');
-      void $('stage').offsetWidth;
-      $('stage').classList.add('shake');
-      state.flags.storms = true;
-      if (state.flags.stormOnce) once('calmwinds', () => log('calmwinds'));
-      else { state.flags.stormOnce = true; log('storm'); }
+    if (e === 'courier') { world.launchDrone(); sfx('refine'); }
+  }
+  // Meteors and relics
+  if (state.playTime > nextMeteor) {
+    world.dropMeteor();
+    sfx('meteor');
+    toast('A meteor shard fell nearby! Look for the pillar of light');
+    nextMeteor = state.playTime + 150 + Math.random() * 150;
+  }
+  if (state.playTime > nextRelicTry) {
+    nextRelicTry = state.playTime + 60;
+    const left = RELICS.find((r) => !state.relics.includes(r.id) && S.phaseUnlocked(state, r.phase));
+    if (left) {
+      world.hideRelic(left.id);
+      once('relicHint_' + left.id, () => toast('Something glints in a dust pile...'));
     }
   }
 }
@@ -639,36 +587,24 @@ let last = performance.now();
 let uiTimer = 0;
 let saveTimer = 0;
 let hiddenAt = 0;
-
-function step(dt: number) {
-  const events: string[] = [];
-  S.tick(state, dt, events);
-  handleEvents(events);
-  maybeRelic(dt / 900);
-  if (state.playTime > state.nextMeteor && meteorEl.hidden && S.owned(state, 'hand') > 0) spawnMeteor();
-  if (!meteorEl.hidden && state.playTime > meteorUntil) {
-    meteorEl.hidden = true;
-    state.nextMeteor = state.playTime + 150 + Math.random() * 150;
-  }
-}
+let lastHome = { a: 0, d: 0 };
 
 function frame(now: number) {
-  const dt = Math.min(1, (now - last) / 1000);
+  const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (!overlayOpen || state.playTime > 0) step(dt);
-  flash = Math.max(0, flash - dt * 1.5);
-  const stormFlicker = S.storming(state) && Math.random() < 0.02 ? 0.8 : 0;
-  globe.render(now / 1000, dt, {
-    dust: 1 - S.groundCleared(state),
-    atmos: S.atmosphere(state),
-    flash: Math.max(flash, stormFlicker),
-  });
+  readInput();
+  if (overlayOpen) { input.moveX = input.moveY = 0; input.suck = false; }
+  const events: string[] = [];
+  if (!(isNew && state.log.length === 0)) S.tick(state, dt, events);
+  const ev = world.update(dt, input, state);
+  lastHome = { a: ev.homeAngle, d: ev.homeDistance };
+  handle(ev, events, dt);
   uiTimer += dt;
   if (uiTimer > 0.1) {
     uiTimer = 0;
-    renderPanel();
-    updateValues();
-    updateHud();
+    updateHud(lastHome.a, lastHome.d);
+    renderSheet();
+    updateSheet();
     checkMilestones();
   }
   saveTimer += dt;
@@ -681,11 +617,12 @@ document.addEventListener('visibilitychange', () => {
     hiddenAt = Date.now();
     persist();
     audio.suspend(true);
+    keys.clear();
   } else {
     audio.suspend(false);
     const away = (Date.now() - hiddenAt) / 1000;
     if (hiddenAt && away > 60) welcomeBackModal(S.applyOffline(state, away));
-    else if (hiddenAt && away > 1) for (let t = 0; t < away; t++) step(Math.min(1, away - t));
+    else if (hiddenAt && away > 1) S.tick(state, away);
     hiddenAt = 0;
     last = performance.now();
   }
@@ -694,16 +631,13 @@ window.addEventListener('pagehide', persist);
 
 // ---------------------------------------------------------------- boot
 
-if (state.flags.phase2) audio.layer = 2;
-// Draw the planet once before any welcome screen so its snapshot is not blank.
-globe.render(0, 0, { dust: 1 - S.groundCleared(state), atmos: S.atmosphere(state), flash: 0 });
+world.update(0, input, state);
 if (isNew) introModal();
 else {
   const away = (Date.now() - state.lastSave) / 1000;
   if (away > 60) welcomeBackModal(S.applyOffline(state, away));
 }
-if (!globe.ok) toast('Your browser could not draw the planet (WebGL is off).', 6000);
-renderPanel();
+if (!world.ok) toast('Your browser could not start 3D graphics (WebGL is off).', 6000);
 requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator && import.meta.env.PROD && !import.meta.env.VITE_SINGLEFILE) {

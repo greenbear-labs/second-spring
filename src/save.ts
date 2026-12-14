@@ -1,7 +1,7 @@
 import { newState } from './sim.ts';
 import type { GameState } from './sim.ts';
 
-const KEY = 'second-spring-save-v1';
+const KEY = 'second-spring-save-v2';
 let memory: string | null = null; // used when storage is blocked (some embedded previews)
 
 function read(): string | null {
@@ -12,9 +12,9 @@ function parse(raw: string | null): GameState | null {
   if (!raw) return null;
   try {
     const data = JSON.parse(raw) as Partial<GameState>;
-    if (data.version !== 1) return null;
+    if (data.version !== 2) return null;
     const base = newState();
-    return { ...base, ...data, settings: { ...base.settings, ...data.settings }, flags: { ...data.flags }, gens: { ...data.gens } };
+    return { ...base, ...data, settings: { ...base.settings, ...data.settings }, flags: { ...data.flags }, machines: { ...data.machines }, gear: { ...base.gear, ...data.gear }, player: data.player ?? base.player };
   } catch {
     return null;
   }
