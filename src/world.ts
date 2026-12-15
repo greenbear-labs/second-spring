@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { BASE_RADIUS, MACHINES, PILE_COUNT, PLANET_RADIUS as R, RELICS } from './data.ts';
 import * as S from './sim.ts';
+import { MODELS } from './models.ts';
 import type { GameState, Vec3 } from './sim.ts';
 
 export interface Input { moveX: number; moveY: number; suck: boolean }
@@ -98,6 +99,17 @@ function orient(obj: THREE.Object3D, up: THREE.Vector3, forward: THREE.Vector3) 
 
 // ---------------------------------------------------------------- models
 
+/** A ready-made model scaled to `height`, or null if it isn't available. */
+function modelMesh(id: string, height: number, yaw = 0): THREE.Object3D | null {
+  const m = MODELS[id];
+  if (!m) return null;
+  const mat = new THREE.MeshToonMaterial({ gradientMap: RAMP, map: m.map, vertexColors: !!m.geometry.attributes.color });
+  const mesh = new THREE.Mesh(m.geometry, mat);
+  mesh.scale.setScalar(height / m.height);
+  mesh.rotation.y = yaw;
+  return mesh;
+}
+
 function makeRobot() {
   const g = new THREE.Group();
   const cream = toon('#f1e4c8');
@@ -157,6 +169,20 @@ function makeRobot() {
 
 function makeBase() {
   const g = new THREE.Group();
+  const model = modelMesh('base', 4.6, Math.PI);
+  if (model) g.add(model);
+  else addBaseShapes(g);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(BASE_RADIUS - 0.5, 0.12, 8, 64), glow('#86d67f', 0.8));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.15;
+  g.add(ring);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 40, 24, 1, true), glow('#86d67f', 0.35));
+  beam.position.y = 24;
+  g.add(beam);
+  return { group: g, ring, beam };
+}
+
+function addBaseShapes(g: THREE.Group) {
   const hull = toon('#c9c4d8');
   const body = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 2.2, 24), hull);
   body.position.y = 2.1;
@@ -179,19 +205,17 @@ function makeBase() {
     leg.rotation.x = -Math.sin(a) * 0.4;
     g.add(leg);
   }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(BASE_RADIUS - 0.5, 0.12, 8, 64), glow('#86d67f', 0.8));
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 0.15;
-  g.add(ring);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 40, 6, 1, true), glow('#86d67f', 0.35));
-  beam.position.y = 24;
-  g.add(beam);
-  return { group: g, ring, beam };
 }
+
+/** Display heights for station models, in world units. */
+const STATION_HEIGHT: Record<string, number> = { pod: 1.9, algae: 2.0, tower: 5.6, comet: 3.2 };
 
 function makeStation(id: string) {
   const g = new THREE.Group();
-  if (id === 'pod') {
+  const model = modelMesh(id, STATION_HEIGHT[id] ?? 2);
+  if (model) {
+    g.add(model);
+  } else if (id === 'pod') {
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 1.0, 24), toon('#62b6ff'));
     b.position.y = 0.5;
     const t = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), toon('#c8ecff'));

@@ -6,6 +6,7 @@ import type { GearId, MilestoneDef } from './data.ts';
 import * as S from './sim.ts';
 import type { GameState } from './sim.ts';
 import { World } from './world.ts';
+import { loadModels } from './models.ts';
 import type { Input } from './world.ts';
 import { GameAudio } from './audio.ts';
 import type { Sfx } from './audio.ts';
@@ -32,6 +33,7 @@ audio.musicOn = state.settings.music;
 audio.sfxOn = state.settings.sfx;
 if (state.flags.phase2) audio.layer = 2;
 const sfx = (k: Sfx) => audio.sfx(k);
+await loadModels();
 const world = new World($<HTMLCanvasElement>('view'), state);
 window.addEventListener('resize', () => world.resize());
 
