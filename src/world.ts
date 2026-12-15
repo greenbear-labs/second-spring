@@ -111,6 +111,16 @@ function modelMesh(id: string, height: number, yaw = 0): THREE.Object3D | null {
 }
 
 function makeRobot() {
+  const model = modelMesh('gardener', 2.3, Math.PI);
+  if (model) {
+    // Ready-made GARDENER: one mesh inside a pivot so it can waddle side to side as it walks.
+    const g = new THREE.Group();
+    const waddle = new THREE.Group();
+    waddle.add(model);
+    g.add(waddle);
+    const dummy = () => new THREE.Mesh(new THREE.BufferGeometry(), glow('#ff6b6b'));
+    return { group: g, legs: [new THREE.Object3D(), new THREE.Object3D()], fill: new THREE.Object3D(), nozzle: new THREE.Object3D(), bulb: dummy(), waddle };
+  }
   const g = new THREE.Group();
   const cream = toon('#f1e4c8');
   const dark = toon('#2a2438');
@@ -164,7 +174,7 @@ function makeRobot() {
     legs.push(leg);
   }
   g.traverse((o) => { o.castShadow = false; });
-  return { group: g, legs, fill, nozzle, bulb };
+  return { group: g, legs, fill, nozzle, bulb, waddle: null as THREE.Group | null };
 }
 
 function makeBase() {
@@ -532,6 +542,7 @@ export class World {
     const swing = speed ? Math.sin(this.walkPhase) * 0.6 : 0;
     this.robot.legs[0].rotation.x = swing;
     this.robot.legs[1].rotation.x = -swing;
+    if (this.robot.waddle) this.robot.waddle.rotation.z = swing * 0.18;
     this.robot.group.position.addScaledVector(this.dir, speed ? Math.abs(Math.sin(this.walkPhase)) * 0.08 : 0);
     s.player.p = arr(this.dir);
     s.player.f = arr(this.fwd);
