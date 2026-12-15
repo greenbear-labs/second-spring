@@ -456,6 +456,14 @@ export class World {
     const nCrawl = Math.min(24, S.count(s, 'crawler'));
     while (this.crawlers.length < nCrawl) {
       const mesh = new THREE.Group();
+      const model = modelMesh('crawler', 1.0, Math.PI);
+      if (model) {
+        mesh.add(model);
+        const d = randomDir();
+        this.crawlers.push({ dir: d, f: randomDir().cross(d).normalize(), turn: 0, mesh });
+        this.scene.add(mesh);
+        continue;
+      }
       const b = new THREE.Mesh(rbox(0.8, 0.45, 1.0), toon('#e3a55c'));
       b.position.y = 0.4;
       const eye = new THREE.Mesh(rbox(0.4, 0.1, 0.05, 0.02), glow('#7ff3ff'));
