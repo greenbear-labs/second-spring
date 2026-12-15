@@ -1,16 +1,16 @@
 import '@fontsource/fredoka/400.css';
 import '@fontsource/fredoka/600.css';
 import './style.css';
-import { GEAR, LOG_LINES, MACHINES, MILESTONES, PHASE_UNLOCK, RELICS, TECH, gearEffect } from './data.ts';
+import { GEAR, KIND_UNIT, LOG_LINES, MACHINES, MILESTONES, PHASE_UNLOCK, RELICS, TECH, WATER_LAYERS, gearEffect } from './data.ts';
 import type { GearId, MilestoneDef } from './data.ts';
 import * as S from './sim.ts';
 import type { GameState } from './sim.ts';
-import { World } from './world.ts';
+import { World, renderMachineIcons } from './world.ts';
 import { loadModels } from './models.ts';
 import type { Input } from './world.ts';
 import { GameAudio } from './audio.ts';
 import type { Sfx } from './audio.ts';
-import { icon } from './icons.ts';
+import { icon, setIcons } from './icons.ts';
 import { fmt, fmtTime } from './format.ts';
 import { load, save, exportSave, importSave, wipe } from './save.ts';
 
@@ -31,9 +31,10 @@ const persist = () => { if (!leaving) save(state); };
 const audio = new GameAudio();
 audio.musicOn = state.settings.music;
 audio.sfxOn = state.settings.sfx;
-if (state.flags.phase2) audio.layer = 2;
+audio.layer = state.flags.phase3 ? 3 : state.flags.phase2 ? 2 : 1;
 const sfx = (k: Sfx) => audio.sfx(k);
 await loadModels();
+setIcons(renderMachineIcons(MACHINES.map((m) => m.id)));
 const world = new World($<HTMLCanvasElement>('view'), state);
 window.addEventListener('resize', () => world.resize());
 
@@ -93,7 +94,7 @@ function showModal(build: (modal: HTMLElement, close: () => void) => void) {
 
 const controlsHtml = () => touch
   ? '<div class="controls"><b>Joystick</b><span>Push up to walk, sideways to turn</span><b>VAC</b><span>Hold to vacuum dust in front of you</span><b>Base</b><span>Walk home to unload your tank and shop</span></div>'
-  : '<div class="controls"><b>W A S D</b><span>Walk and turn (arrow keys work too)</span><b>Space</b><span>Hold to vacuum dust in front of you</span><b>E</b><span>Open the Base shop when you are home</span><b>B</b><span>Build menu, once you can make air</span></div>';
+  : '<div class="controls"><b>W A S D</b><span>Walk and turn (arrow keys work too)</span><b>Space</b><span>Hold to vacuum dust in front of you</span><b>E</b><span>Open the Base shop when you are home</span><b>B</b><span>Build menu, once you can make air or water</span></div>';
 
 function introModal() {
   showModal((m, close) => {
@@ -122,6 +123,7 @@ function welcomeBackModal(r: ReturnType<typeof S.applyOffline>) {
       r.matter > 0 ? `<li><b>${fmt(r.matter)}</b> Matter</li>` : '',
       r.dust > 0 ? `<li><b>${fmt(r.dust)}</b> dust cleared by your machines</li>` : '',
       r.o2 > 0 ? `<li><b>${fmt(r.o2)}</b> oxygen released</li>` : '',
+      r.water > 0 ? `<li><b>${fmt(r.water)}</b> water made</li>` : '',
     ].join('');
     m.innerHTML = `
       <img class="shot" alt="" src="${world.snapshot()}" />
@@ -215,21 +217,21 @@ async function shareCard(ms: MilestoneDef, shot: string) {
   c.width = 960; c.height = 420;
   const g = c.getContext('2d')!;
   g.fillStyle = '#0b0b1a'; g.fillRect(0, 0, 960, 420);
-  g.imageSmoothingEnabled = false;
+  g.imageSmoothingEnabled = true;
   const img = new Image();
   img.src = shot;
   await img.decode().catch(() => undefined);
   const w = 560, h = Math.round(560 * (img.height / img.width || 0.56));
   g.drawImage(img, 20, (420 - h) / 2, w, h);
-  g.fillStyle = '#a8a3c0'; g.font = '20px "Pixelify Sans", monospace';
+  g.fillStyle = '#a8a3c0'; g.font = '20px Fredoka, sans-serif';
   g.fillText('MILESTONE', 600, 90);
-  g.fillStyle = '#ffd166'; g.font = '38px "Pixelify Sans", monospace';
+  g.fillStyle = '#ffd166'; g.font = '38px Fredoka, sans-serif';
   g.fillText(ms.title, 600, 136);
-  g.fillStyle = '#ece6d8'; g.font = '22px "Pixelify Sans", monospace';
+  g.fillStyle = '#ece6d8'; g.font = '22px Fredoka, sans-serif';
   g.fillText(state.planetName, 600, 196);
   g.fillText(`Habitability ${S.habitability(state).toFixed(1)}%`, 600, 232);
   g.fillText(`${fmtTime(state.playTime)} played`, 600, 268);
-  g.fillStyle = '#86d67f'; g.font = '28px "Pixelify Sans", monospace';
+  g.fillStyle = '#86d67f'; g.font = '28px Fredoka, sans-serif';
   g.fillText('Second Spring', 600, 370);
   const blob: Blob | null = await new Promise((res) => c.toBlob(res, 'image/png'));
   if (!blob) return;
@@ -340,7 +342,7 @@ function itemButton(opts: { icon?: string; lvl?: string; name: string; desc: str
 
 function renderSheet() {
   if (!sheet) return;
-  const key = [sheet, state.tech.join(), state.flags.phase2, Object.values(state.machines).join(), state.relics.length, state.log.length].join('|');
+  const key = [sheet, state.tech.join(), state.flags.phase2, state.flags.phase3, Object.values(state.machines).join(), state.relics.length, state.log.length].join('|');
   if (key === sheetKey) return;
   sheetKey = key;
   const body = $('sheetBody');
@@ -382,17 +384,15 @@ function renderSheet() {
     }
   } else if (sheet === 'build') {
     $('sheetTitle').textContent = 'Build here';
-    body.append(el('p', 'stats', 'Stations are built right in front of you. They make oxygen forever, even while you are away.'));
-    for (const m of MACHINES.filter((x) => x.kind === 'station')) {
-      body.append(itemButton({
-        icon: icon(m.id), name: m.name, desc: m.desc, data: 'machine:' + m.id,
-        onBuy: () => {
-          const ok = S.buyMachine(state, m.id, world.buildSpot());
-          if (ok) { once('firstStation', () => log('firstStation')); toast(`${m.name} built`); }
-          return ok;
-        },
-      }));
+    body.append(el('p', 'stats', 'Machines are built right in front of you. They keep working forever, even while you are away.'));
+    if (state.flags.phase3) {
+      body.append(el('h3', '', 'Where the water goes'));
+      body.append(splitControls());
+      body.append(el('h3', '', 'Water machines'));
+      for (const m of MACHINES.filter((x) => x.kind === 'water')) body.append(buildButton(m.id));
     }
+    body.append(el('h3', '', 'Oxygen stations'));
+    for (const m of MACHINES.filter((x) => x.kind === 'station')) body.append(buildButton(m.id));
   } else {
     $('sheetTitle').textContent = 'Ship log';
     const found = state.relics.length;
@@ -411,6 +411,51 @@ function renderSheet() {
   body.scrollTop = scroll;
 }
 
+function buildButton(id: string) {
+  const m = S.machine(id);
+  return itemButton({
+    icon: icon(m.id), name: m.name, desc: m.desc, data: 'machine:' + m.id,
+    onBuy: () => {
+      const ok = S.buyMachine(state, m.id, world.buildSpot());
+      if (ok) {
+        if (m.kind === 'water') once('firstWater', () => { log('firstWater'); log('split'); });
+        else once('firstStation', () => log('firstStation'));
+        toast(`${m.name} built`);
+      }
+      return ok;
+    },
+  });
+}
+
+/** Three sliders that share new water between lakes, soil and clouds. */
+function splitControls() {
+  const box = el('div', 'split');
+  for (const l of WATER_LAYERS) {
+    const row = el('label', 'split-row');
+    row.innerHTML = `<span class="name">${l.name}</span>
+      <input type="range" min="0" max="100" step="1" value="${state.split[l.id]}" aria-label="${l.name} share" />
+      <span class="pct" data-split="${l.id}"></span>
+      <span class="bonus" data-level="${l.id}"></span>`;
+    row.querySelector('input')!.addEventListener('input', (e) => {
+      state.split[l.id] = Number((e.target as HTMLInputElement).value);
+      updateSplit();
+    });
+    box.append(row);
+  }
+  return box;
+}
+
+function updateSplit() {
+  const sh = S.splitShares(state);
+  for (const l of WATER_LAYERS) {
+    const p = document.querySelector<HTMLElement>(`[data-split="${l.id}"]`);
+    if (p) p.textContent = `${Math.round(sh[l.id] * 100)}%`;
+    const b = document.querySelector<HTMLElement>(`[data-level="${l.id}"]`);
+    const lv = S.waterLevel(state, l.id);
+    if (b) b.textContent = `${Math.round(lv * 100)}% full · +${Math.round(lv * 100)}% ${l.bonus}`;
+  }
+}
+
 function setText(root: ParentNode, key: string, text: string) {
   const n = root.querySelector<HTMLElement>(`[data-v="${key}"]`);
   if (n && n.textContent !== text) n.textContent = text;
@@ -419,6 +464,7 @@ function setText(root: ParentNode, key: string, text: string) {
 function updateSheet() {
   if (!sheet) return;
   if (sheet === 'base' && !nearBase) { closeSheet(); return; }
+  if (sheet === 'build') updateSplit();
   $('sheetBody').querySelectorAll<HTMLButtonElement>('.item').forEach((b) => {
     const [kind, id] = b.dataset.item!.split(':');
     if (kind === 'gear') {
@@ -440,7 +486,7 @@ function updateSheet() {
       b.classList.toggle('can', cost <= state.matter);
       setText(b, 'count', String(have));
       setText(b, 'cost', `${fmt(cost)} Matter`);
-      const unit = def.kind === 'helper' ? 'dust/s' : 'O2/s';
+      const unit = KIND_UNIT[def.kind];
       const nd = S.nextDoubling(have);
       setText(b, 'info', `${have ? `${fmt(S.machineRate(state, id))} ${unit} total` : `${fmt(def.rate)} ${unit} each`}${nd ? ` · x2 at ${nd}` : ''}`);
     } else if (kind === 'tech') {
@@ -457,14 +503,16 @@ function updateHud(homeAngle: number, homeDistance: number) {
   const hab = S.habitability(state);
   $('habFill').style.width = `${Math.min(100, hab)}%`;
   $('habPct').textContent = `${hab.toFixed(1)}%`;
-  $('habMark').style.left = `${state.flags.phase2 ? PHASE_UNLOCK[3] : PHASE_UNLOCK[2]}%`;
+  $('habMark').style.left = `${!state.flags.phase2 ? PHASE_UNLOCK[2] : !state.flags.phase3 ? PHASE_UNLOCK[3] : PHASE_UNLOCK[4]}%`;
   $('nextGoal').textContent = !state.flags.phase2
     ? `Clear dust to reach ${PHASE_UNLOCK[2]}% and unlock Make Air`
-    : hab < PHASE_UNLOCK[3] ? `Reach ${PHASE_UNLOCK[3]}%: Bring Water comes in the next build` : 'Prototype goal reached! Go for a fully blue sky (30%)';
+    : !state.flags.phase3 ? `Reach ${PHASE_UNLOCK[3]}% to unlock Bring Water`
+      : hab < PHASE_UNLOCK[4] ? `Reach ${PHASE_UNLOCK[4]}%: Grow Green comes in the next build` : 'Build goal reached! Fill the lakes, soil and sky (50%)';
 
   const rate = S.helperDustRate(state) * S.refineYield(state);
   const chips = [`<div class="chip"><i style="background:var(--good)"></i><b>${fmt(state.matter)}</b><small>Matter${rate ? ` +${fmt(rate)}/s` : ''}</small></div>`];
   if (state.flags.phase2) chips.push(`<div class="chip"><i style="background:var(--air)"></i><b>${fmt(state.totalO2)}</b><small>O2${S.o2Rate(state) ? ` +${fmt(S.o2Rate(state))}/s` : ''}</small></div>`);
+  if (state.flags.phase3) chips.push(`<div class="chip"><i style="background:var(--water)"></i><b>${fmt(S.totalWater(state))}</b><small>Water${S.waterRate(state) ? ` +${fmt(S.waterRate(state))}/s` : ''}</small></div>`);
   const html = chips.join('');
   if ($('chips').innerHTML !== html) $('chips').innerHTML = html;
 
@@ -492,7 +540,8 @@ function updateHud(homeAngle: number, homeDistance: number) {
   const hint = full && !S.hasTech(state, 'courier') ? 'Tank full! Follow the arrow back to Base'
     : nearBase ? (touch ? 'Tap Base to upgrade and buy machines' : 'Press E to open the Base shop')
       : state.totalDust < 30 ? (touch ? 'Walk to a dust pile and hold VAC' : 'Walk to a dust pile with WASD and hold Space')
-        : state.flags.phase2 && !state.stations.length ? 'Tap Build to place an oxygen station' : '';
+        : state.flags.phase2 && !state.stations.length ? (touch ? 'Tap Build to place an oxygen station' : 'Press B to place an oxygen station')
+          : state.flags.phase3 && !MACHINES.some((m) => m.kind === 'water' && S.count(state, m.id)) ? (touch ? 'Tap Build to place an Ice Melter' : 'Press B to place an Ice Melter') : '';
   if ($('hint').textContent !== hint) $('hint').textContent = hint;
 }
 
@@ -510,8 +559,16 @@ function checkMilestones() {
   hit('ground50', g >= 0.5);
   hit('clearsky', a >= 0.25);
   hit('ground100', g >= 1);
-  hit('proto', S.habitability(state) >= PHASE_UNLOCK[3]);
   hit('bluesky', a >= 1);
+  if (state.flags.phase3 && !state.milestones.includes('phase3')) {
+    log('phase3');
+    audio.layer = 3;
+    sheetKey = '';
+  }
+  hit('phase3', !!state.flags.phase3);
+  hit('firstlake', S.waterLevel(state, 'lakes') >= 0.2);
+  hit('rain', S.waterLevel(state, 'clouds') >= 0.3);
+  hit('proto2', S.habitability(state) >= PHASE_UNLOCK[4]);
   if (state.flags.phase2 && a >= 0.1) once('signal', () => log('signal'));
 }
 

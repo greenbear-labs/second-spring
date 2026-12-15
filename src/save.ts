@@ -14,7 +14,7 @@ function parse(raw: string | null): GameState | null {
     const data = JSON.parse(raw) as Partial<GameState>;
     if (data.version !== 2) return null;
     const base = newState();
-    return { ...base, ...data, settings: { ...base.settings, ...data.settings }, flags: { ...data.flags }, machines: { ...data.machines }, gear: { ...base.gear, ...data.gear }, player: data.player ?? base.player };
+    return { ...base, ...data, settings: { ...base.settings, ...data.settings }, flags: { ...data.flags }, machines: { ...data.machines }, gear: { ...base.gear, ...data.gear }, water: { ...base.water, ...data.water }, split: { ...base.split, ...data.split }, player: data.player ?? base.player };
   } catch {
     return null;
   }

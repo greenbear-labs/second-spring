@@ -218,13 +218,70 @@ function addBaseShapes(g: THREE.Group) {
 }
 
 /** Display heights for station models, in world units. */
-const STATION_HEIGHT: Record<string, number> = { pod: 1.9, algae: 2.0, tower: 5.6, comet: 3.2 };
+const STATION_HEIGHT: Record<string, number> = { pod: 1.9, algae: 2.0, tower: 5.6, comet: 3.2, melter: 1.8, pump: 2.8, seeder: 2.4, mirror: 3.4 };
+
+const CREAM = '#f1e4c8';
+const ORANGE = '#e3833a';
+const LILAC = '#c9c4d8';
+const STEEL = '#5b5878';
+const ICE = '#c8ecff';
+const WATER = '#3fd0c9';
+
+/** Procedural water machines in the same chunky toy style. */
+function addWaterMachine(g: THREE.Group, id: string) {
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  };
+  if (id === 'melter') {
+    add(rbox(1.5, 0.7, 1.5, 0.25), toon(CREAM), 0, 0.35);
+    add(rbox(1.0, 0.8, 1.0, 0.3), toon(ICE, { transparent: true, opacity: 0.9 }), 0, 1.1);
+    const coil = add(new THREE.TorusGeometry(0.72, 0.09, 12, 32), toon(ORANGE), 0, 1.0);
+    coil.rotation.x = Math.PI / 2;
+    const coil2 = add(new THREE.TorusGeometry(0.72, 0.09, 12, 32), toon(ORANGE), 0, 1.3);
+    coil2.rotation.x = Math.PI / 2;
+    add(new THREE.SphereGeometry(0.14, 16, 12), glow('#ffb36b'), 0.6, 0.55, 0.76);
+    add(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 12), toon(STEEL), -0.5, 0.15, 0.76).rotation.x = Math.PI / 2;
+  } else if (id === 'pump') {
+    add(new THREE.CylinderGeometry(0.75, 0.9, 0.5, 28), toon(LILAC), 0, 0.25);
+    add(new THREE.CylinderGeometry(0.38, 0.5, 1.8, 24), toon(CREAM), 0, 1.3);
+    add(new THREE.SphereGeometry(0.5, 24, 16), toon(ORANGE), 0, 2.35);
+    add(new THREE.SphereGeometry(0.16, 16, 12), glow('#7ff3ff'), 0, 2.4, 0.42);
+    add(new THREE.SphereGeometry(0.55, 24, 16), toon(WATER, { transparent: true, opacity: 0.92 }), 0.95, 0.75);
+    add(new THREE.CylinderGeometry(0.1, 0.1, 0.7, 12), toon(STEEL), 0.5, 1.25).rotation.z = Math.PI / 2.6;
+  } else if (id === 'seeder') {
+    add(new THREE.CylinderGeometry(0.8, 0.9, 0.7, 28), toon(CREAM), 0, 0.35);
+    add(new THREE.CylinderGeometry(0.82, 0.82, 0.16, 28), toon(ORANGE), 0, 0.72);
+    const barrel = add(new THREE.CylinderGeometry(0.28, 0.4, 1.3, 24), toon(LILAC), 0, 1.35);
+    barrel.rotation.z = -0.25;
+    add(new THREE.SphereGeometry(0.28, 20, 14), toon(ORANGE), 0.2, 2.0);
+    for (const [x, y, r] of [[0.4, 2.45, 0.28], [0.1, 2.6, 0.22], [0.65, 2.3, 0.2]]) add(new THREE.SphereGeometry(r, 16, 12), toon('#ffffff'), x, y);
+  } else {
+    add(new THREE.CylinderGeometry(0.6, 0.75, 0.4, 24), toon(LILAC), 0, 0.2);
+    add(new THREE.CylinderGeometry(0.14, 0.18, 2.0, 16), toon(STEEL), 0, 1.3);
+    const dish = new THREE.Group();
+    dish.position.set(0, 2.5, 0);
+    dish.rotation.x = -0.7;
+    const back = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.18, 40), toon(CREAM));
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.06, 40), toon('#eaf8ff', { emissive: '#7fc8ff', emissiveIntensity: 0.35 }));
+    face.position.y = 0.11;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.08, 10, 40), toon(ORANGE));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.05;
+    dish.add(back, face, rim);
+    g.add(dish);
+  }
+}
 
 function makeStation(id: string) {
   const g = new THREE.Group();
   const model = modelMesh(id, STATION_HEIGHT[id] ?? 2);
   if (model) {
     g.add(model);
+  } else if (id === 'melter' || id === 'pump' || id === 'seeder' || id === 'mirror') {
+    addWaterMachine(g, id);
   } else if (id === 'pod') {
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 1.0, 24), toon('#62b6ff'));
     b.position.y = 0.5;
@@ -254,6 +311,69 @@ function makeStation(id: string) {
     g.add(post, dish);
   }
   return g;
+}
+
+function makeCrawler() {
+  const mesh = new THREE.Group();
+  const model = modelMesh('crawler', 1.0, Math.PI);
+  if (model) { mesh.add(model); return mesh; }
+  const b = new THREE.Mesh(rbox(0.8, 0.45, 1.0), toon('#e3a55c'));
+  b.position.y = 0.4;
+  const eye = new THREE.Mesh(rbox(0.4, 0.1, 0.05, 0.02), glow('#7ff3ff'));
+  eye.position.set(0, 0.5, -0.52);
+  const tread = new THREE.Mesh(rbox(1.0, 0.22, 1.1), toon('#2a2438'));
+  tread.position.y = 0.12;
+  mesh.add(b, eye, tread);
+  mesh.scale.setScalar(0.6);
+  return mesh;
+}
+
+function makeCyclone() {
+  const c = new THREE.Mesh(new THREE.ConeGeometry(1.6, 6, 24, 3, true), toon('#d8a56e', { transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+  c.geometry.rotateX(Math.PI);
+  c.geometry.translate(0, 3, 0);
+  return c;
+}
+
+const makeSweeper = () => new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.25, 12, 32), toon(LILAC));
+
+/**
+ * Renders each machine once into a small transparent picture for the shop lists,
+ * so the icons match the 3D look. Returns an empty map if WebGL is unavailable.
+ */
+export function renderMachineIcons(ids: string[], size = 128): Record<string, string> {
+  const out: Record<string, string> = {};
+  let r: THREE.WebGLRenderer;
+  try {
+    r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  } catch { return out; }
+  r.setPixelRatio(1);
+  r.setSize(size, size, false);
+  r.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight('#fff1e0', '#6a5a70', 1.8));
+  const sun = new THREE.DirectionalLight('#ffffff', 2.2);
+  sun.position.set(3, 5, 4);
+  scene.add(sun);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+  for (const id of ids) {
+    const obj: THREE.Object3D = id === 'crawler' ? makeCrawler() : id === 'cyclone' ? makeCyclone() : id === 'sweeper' ? makeSweeper() : makeStation(id);
+    if (id === 'sweeper') obj.rotation.x = 1.1;
+    obj.rotation.y += 0.5;
+    scene.add(obj);
+    const box = new THREE.Box3().setFromObject(obj);
+    const c = box.getCenter(new THREE.Vector3());
+    const rad = box.getSize(new THREE.Vector3()).length() / 2;
+    const dist = rad / Math.sin(THREE.MathUtils.degToRad(15)) * 0.95;
+    cam.position.set(c.x + dist * 0.35, c.y + dist * 0.3, c.z + dist * 0.88);
+    cam.lookAt(c);
+    r.render(scene, cam);
+    out[id] = r.domElement.toDataURL();
+    scene.remove(obj);
+  }
+  r.dispose();
+  r.forceContextLoss();
+  return out;
 }
 
 // ---------------------------------------------------------------- world
@@ -292,6 +412,8 @@ export class World {
   private drone: THREE.Mesh;
   private droneT = -1;
   private stars: THREE.Points;
+  private sea: THREE.Mesh;
+  private clouds = new THREE.Group();
   private walkPhase = 0;
   private dir: THREE.Vector3;
   private fwd: THREE.Vector3;
@@ -402,6 +524,35 @@ export class World {
     this.stars = new THREE.Points(stGeo, new THREE.PointsMaterial({ map: DOT, depthWrite: false, color: '#ffffff', size: 3, sizeAttenuation: false, fog: false, transparent: true }));
     this.scene.add(this.stars);
 
+    // Water: one shared sea level that rises and floods the low craters into lakes.
+    this.sea = new THREE.Mesh(new THREE.IcosahedronGeometry(R, 20),
+      toon(WATER, { transparent: true, opacity: 0.88, emissive: '#1a6f8a', emissiveIntensity: 0.25 }));
+    this.sea.visible = false;
+    this.scene.add(this.sea);
+
+    // Clouds: chunky puffs on a slow orbit; more of them appear as the cloud layer fills.
+    const puffGeo = new THREE.SphereGeometry(1, 20, 14);
+    const puffMat = toon('#ffffff', { transparent: true, opacity: 0.95 });
+    let crng = 11;
+    const crand = () => ((crng = (crng * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 26; i++) {
+      const cloud = new THREE.Group();
+      const n = 3 + Math.floor(crand() * 3);
+      for (let j = 0; j < n; j++) {
+        const p = new THREE.Mesh(puffGeo, puffMat);
+        const sc = 1.1 + crand() * 1.0;
+        p.scale.set(sc, sc * 0.75, sc);
+        p.position.set((j - (n - 1) / 2) * 1.5, crand() * 0.5, (crand() - 0.5) * 1.2);
+        cloud.add(p);
+      }
+      const d = randomDir(crand);
+      cloud.position.copy(d.clone().multiplyScalar(R + 11 + crand() * 4));
+      cloud.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      cloud.visible = false;
+      this.clouds.add(cloud);
+    }
+    this.scene.add(this.clouds);
+
     // Relic, meteor and courier drone
     this.relicMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), glow('#ffd166'));
     this.relicMesh.visible = false;
@@ -455,23 +606,7 @@ export class World {
   syncMachines(s: GameState) {
     const nCrawl = Math.min(24, S.count(s, 'crawler'));
     while (this.crawlers.length < nCrawl) {
-      const mesh = new THREE.Group();
-      const model = modelMesh('crawler', 1.0, Math.PI);
-      if (model) {
-        mesh.add(model);
-        const d = randomDir();
-        this.crawlers.push({ dir: d, f: randomDir().cross(d).normalize(), turn: 0, mesh });
-        this.scene.add(mesh);
-        continue;
-      }
-      const b = new THREE.Mesh(rbox(0.8, 0.45, 1.0), toon('#e3a55c'));
-      b.position.y = 0.4;
-      const eye = new THREE.Mesh(rbox(0.4, 0.1, 0.05, 0.02), glow('#7ff3ff'));
-      eye.position.set(0, 0.5, -0.52);
-      const tread = new THREE.Mesh(rbox(1.0, 0.22, 1.1), toon('#2a2438'));
-      tread.position.y = 0.12;
-      mesh.add(b, eye, tread);
-      mesh.scale.setScalar(0.6);
+      const mesh = makeCrawler();
       const d = randomDir();
       this.crawlers.push({ dir: d, f: randomDir().cross(d).normalize(), turn: 0, mesh });
       this.scene.add(mesh);
@@ -479,9 +614,7 @@ export class World {
     const nCyc = Math.min(8, S.count(s, 'cyclone'));
     while (this.cyclones.length < nCyc) {
       const i = this.cyclones.length;
-      const c = new THREE.Mesh(new THREE.ConeGeometry(1.6, 6, 24, 3, true), toon('#d8a56e', { transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
-      c.geometry.rotateX(Math.PI);
-      c.geometry.translate(0, 3, 0);
+      const c = makeCyclone();
       const a = (i / 8) * Math.PI * 2;
       const d = new THREE.Vector3(Math.cos(a) * 0.55, 0.83, Math.sin(a) * 0.55).normalize();
       c.position.copy(surface(d));
@@ -491,7 +624,7 @@ export class World {
     }
     const nSw = Math.min(6, S.count(s, 'sweeper'));
     while (this.sweepers.length < nSw) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.25, 12, 32), toon('#c9c4d8'));
+      const ring = makeSweeper();
       ring.userData.axis = randomDir();
       ring.userData.phase = Math.random() * Math.PI * 2;
       this.sweepers.push(ring);
@@ -721,7 +854,17 @@ export class World {
     this.scene.background = sky;
     (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, 0.6 - atmos) * (0.3 + ground);
     this.hemi.color.copy(new THREE.Color('#ffd6a8').lerp(new THREE.Color('#cfe8ff'), atmos));
-    this.planetMat.color.copy(new THREE.Color('#e8c49a').lerp(new THREE.Color('#ffffff'), ground));
+    // Water layers: the sea rises with the lakes, damp soil darkens the ground, clouds drift in.
+    const lakes = S.waterLevel(s, 'lakes');
+    const soil = S.waterLevel(s, 'soil');
+    const clouds = S.waterLevel(s, 'clouds');
+    this.sea.visible = lakes > 0.001;
+    this.sea.scale.setScalar(1 + (-0.85 + Math.sqrt(lakes) * 0.8 + Math.sin(this.time * 0.8) * 0.015) / R);
+    this.planetMat.color.copy(new THREE.Color('#e8c49a').lerp(new THREE.Color('#ffffff'), ground))
+      .lerp(new THREE.Color('#b08f86'), soil * 0.55);
+    const shown = Math.ceil(clouds * this.clouds.children.length);
+    this.clouds.children.forEach((c, i) => { c.visible = i < shown; });
+    this.clouds.rotation.y = this.time * 0.01;
     const hzMat = this.haze.material as THREE.PointsMaterial;
     hzMat.opacity = 0.85 * (1 - ground);
     hzMat.color.copy(sky).lerp(new THREE.Color('#f0d0a0'), 0.5);
