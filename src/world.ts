@@ -1,6 +1,7 @@
 // The 3D world: a small round planet you walk on in third person.
-// Rendered at low resolution and scaled up with crisp pixels, with toon shading for a soft retro look.
+// Smooth, anti-aliased "cute toy" look: rounded shapes and a soft toon ramp with lifted shadows.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { BASE_RADIUS, MACHINES, PILE_COUNT, PLANET_RADIUS as R, RELICS } from './data.ts';
 import * as S from './sim.ts';
 import type { GameState, Vec3 } from './sim.ts';
@@ -55,15 +56,35 @@ function randomDir(rng = Math.random) {
   return new THREE.Vector3(r * Math.cos(a), u, r * Math.sin(a));
 }
 
+/** Soft shading ramp: shadows stay light and blend smoothly, like painted vinyl toys. */
 function toonRamp() {
-  const t = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 170, 170, 170, 255, 255, 255, 255, 255]), 3, 1);
-  t.minFilter = t.magFilter = THREE.NearestFilter;
+  const t = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 170, 170, 170, 255, 225, 225, 225, 255, 255, 255, 255, 255]), 4, 1);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;
 }
 const RAMP = toonRamp();
 const toon = (color: THREE.ColorRepresentation, extra: THREE.MeshToonMaterialParameters = {}) =>
   new THREE.MeshToonMaterial({ color, gradientMap: RAMP, ...extra });
+/** A soft round dot so particles and stars are circles, not squares. */
+function dotTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.6, 'rgba(255,255,255,0.9)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const DOT = dotTexture();
+
+/** A box with soft rounded edges. */
+const rbox = (w: number, h: number, d: number, r = Math.min(w, h, d) * 0.3) => new RoundedBoxGeometry(w, h, d, 4, r);
 const glow = (color: THREE.ColorRepresentation, opacity = 1) =>
   new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, fog: false });
 
@@ -81,35 +102,35 @@ function makeRobot() {
   const g = new THREE.Group();
   const cream = toon('#f1e4c8');
   const dark = toon('#2a2438');
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.7), cream);
+  const body = new THREE.Mesh(rbox(0.9, 0.8, 0.7), cream);
   body.position.y = 0.95;
   g.add(body);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.72), toon('#e3833a'));
+  const stripe = new THREE.Mesh(rbox(0.94, 0.16, 0.74, 0.06), toon('#e3833a'));
   stripe.position.y = 0.8;
   g.add(stripe);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), cream);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 24), cream);
   head.position.y = 1.62;
   g.add(head);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.2), dark);
+  const visor = new THREE.Mesh(rbox(0.62, 0.26, 0.2, 0.09), dark);
   visor.position.set(0, 1.64, -0.33);
   g.add(visor);
   const eyeMat = glow('#7ff3ff');
   for (const x of [-0.13, 0.13]) {
-    const e = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.05), eyeMat);
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), eyeMat);
     e.position.set(x, 1.65, -0.44);
     g.add(e);
   }
   const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35), dark);
   antenna.position.set(0.18, 2.08, 0);
   g.add(antenna);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 4), glow('#ff6b6b'));
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), glow('#ff6b6b'));
   bulb.position.set(0.18, 2.27, 0);
   g.add(bulb);
   // Backpack tank with a fill level you can see.
-  const tankShell = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.8, 10), toon('#8d8aa6', { transparent: true, opacity: 0.35 }));
+  const tankShell = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.3, 8, 24), toon('#8d8aa6', { transparent: true, opacity: 0.35 }));
   tankShell.position.set(0, 1.0, 0.5);
   g.add(tankShell);
-  const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.76, 10), toon('#d99a55'));
+  const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.76, 24), toon('#d99a55'));
   fill.position.set(0, 0.62, 0.5);
   fill.geometry.translate(0, 0.38, 0);
   g.add(fill);
@@ -118,13 +139,13 @@ function makeRobot() {
   arm.position.set(0.35, 0.75, -0.55);
   arm.rotation.x = -1.0;
   g.add(arm);
-  const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.4, 8, 1, true), toon('#e3833a', { side: THREE.DoubleSide }));
+  const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.4, 24, 1, true), toon('#e3833a', { side: THREE.DoubleSide }));
   nozzle.position.set(0.35, 0.38, -1.0);
   nozzle.rotation.x = -2.4;
   g.add(nozzle);
   const legs: THREE.Mesh[] = [];
   for (const x of [-0.22, 0.22]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.55, 0.26), dark);
+    const leg = new THREE.Mesh(rbox(0.22, 0.55, 0.26, 0.09), dark);
     leg.geometry.translate(0, -0.27, 0);
     leg.position.set(x, 0.6, 0);
     g.add(leg);
@@ -137,16 +158,16 @@ function makeRobot() {
 function makeBase() {
   const g = new THREE.Group();
   const hull = toon('#c9c4d8');
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 2.2, 8), hull);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 2.2, 24), hull);
   body.position.y = 2.1;
   g.add(body);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(1.82, 1.82, 0.3, 8), toon('#e3833a'));
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(1.82, 1.82, 0.3, 24), toon('#e3833a'));
   band.position.y = 1.4;
   g.add(band);
-  const top = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.2, 8), hull);
+  const top = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.2, 24), hull);
   top.position.y = 3.8;
   g.add(top);
-  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2.5), toon('#8d8aa6', { side: THREE.DoubleSide }));
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.7, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2.5), toon('#8d8aa6', { side: THREE.DoubleSide }));
   dish.position.set(0.8, 4.4, 0);
   dish.rotation.z = -0.6;
   g.add(dish);
@@ -158,7 +179,7 @@ function makeBase() {
     leg.rotation.x = -Math.sin(a) * 0.4;
     g.add(leg);
   }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(BASE_RADIUS - 0.5, 0.12, 4, 32), glow('#86d67f', 0.8));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(BASE_RADIUS - 0.5, 0.12, 8, 64), glow('#86d67f', 0.8));
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.15;
   g.add(ring);
@@ -171,29 +192,29 @@ function makeBase() {
 function makeStation(id: string) {
   const g = new THREE.Group();
   if (id === 'pod') {
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 1.0, 8), toon('#62b6ff'));
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 1.0, 24), toon('#62b6ff'));
     b.position.y = 0.5;
-    const t = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), toon('#c8ecff'));
+    const t = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), toon('#c8ecff'));
     t.position.y = 1.0;
     g.add(b, t);
   } else if (id === 'algae') {
-    const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.6, 8, 1, true), toon('#8d8aa6', { side: THREE.DoubleSide, transparent: true, opacity: 0.5 }));
+    const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.6, 24, 1, true), toon('#8d8aa6', { side: THREE.DoubleSide, transparent: true, opacity: 0.5 }));
     frame.position.y = 0.8;
-    const goo = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 1.3, 8), toon('#5fbf5a'));
+    const goo = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 1.3, 24), toon('#5fbf5a'));
     goo.position.y = 0.66;
     g.add(goo, frame);
   } else if (id === 'tower') {
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.9, 5, 8), toon('#b9b4c9'));
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.9, 5, 24), toon('#b9b4c9'));
     t.position.y = 2.5;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.45, 0.4, 8), toon('#e3833a'));
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.45, 0.4, 24), toon('#e3833a'));
     cap.position.y = 5.1;
-    const light = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 4), glow('#ff6b6b'));
+    const light = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), glow('#ff6b6b'));
     light.position.y = 5.4;
     g.add(t, cap, light);
   } else {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.6), toon('#5b5878'));
     post.position.y = 0.8;
-    const dish = new THREE.Mesh(new THREE.SphereGeometry(1.4, 10, 4, 0, Math.PI * 2, 0, Math.PI / 3), toon('#e8e4f2', { side: THREE.DoubleSide }));
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(1.4, 32, 8, 0, Math.PI * 2, 0, Math.PI / 3), toon('#e8e4f2', { side: THREE.DoubleSide }));
     dish.position.y = 2.6;
     dish.rotation.x = Math.PI;
     g.add(post, dish);
@@ -242,14 +263,13 @@ export class World {
   private fwd: THREE.Vector3;
   private camPos = new THREE.Vector3();
   private camUp = new THREE.Vector3(0, 1, 0);
-  private pixel = 3;
   private sucking = 0;
   private time = 0;
 
   constructor(canvas: HTMLCanvasElement, s: GameState) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: 'low-power' });
-    this.renderer.setPixelRatio(1);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'low-power' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.fog = new THREE.Fog('#8a5a3a', 10, 60);
 
     // Planet
@@ -273,7 +293,7 @@ export class World {
     this.scene.add(new THREE.Mesh(geo, this.planetMat));
 
     // Rocks for detail
-    const rockGeo = new THREE.DodecahedronGeometry(0.6, 0);
+    const rockGeo = new THREE.IcosahedronGeometry(0.6, 2);
     const rocks = new THREE.InstancedMesh(rockGeo, toon('#5e3527', {}), 90);
     const m = new THREE.Matrix4();
     let rng = 7;
@@ -294,8 +314,10 @@ export class World {
     this.scene.add(this.base.group);
 
     // Dust piles
-    const pileGeo = new THREE.ConeGeometry(1, 0.7, 6, 1);
-    pileGeo.translate(0, 0.25, 0);
+    // Soft rounded mounds, same footprint and height as before.
+    const pileGeo = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    pileGeo.scale(1, 0.7, 1);
+    pileGeo.translate(0, -0.1, 0);
     this.pileMesh = new THREE.InstancedMesh(pileGeo, toon('#d8a56e', {}), PILE_COUNT);
     this.pileMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < PILE_COUNT; i++) {
@@ -307,7 +329,7 @@ export class World {
     this.scene.add(this.pileMesh);
 
     // Suck motes
-    this.moteMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), glow('#f0c088'), 80);
+    this.moteMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 8, 6), glow('#f0c088'), 80);
     this.moteMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.scene.add(this.moteMesh);
 
@@ -328,14 +350,14 @@ export class World {
     for (let i = 0; i < 400; i++) { hz[i * 3] = (Math.random() - 0.5) * 50; hz[i * 3 + 1] = Math.random() * 14; hz[i * 3 + 2] = (Math.random() - 0.5) * 50; }
     const hzGeo = new THREE.BufferGeometry();
     hzGeo.setAttribute('position', new THREE.BufferAttribute(hz, 3));
-    this.haze = new THREE.Points(hzGeo, new THREE.PointsMaterial({ color: '#e0b080', size: 0.08, transparent: true, opacity: 0.8 }));
+    this.haze = new THREE.Points(hzGeo, new THREE.PointsMaterial({ map: DOT, depthWrite: false, color: '#e0b080', size: 0.1, transparent: true, opacity: 0.8 }));
     this.scene.add(this.haze);
 
     // Station bubbles
     const bb = new Float32Array(240 * 3);
     const bGeo = new THREE.BufferGeometry();
     bGeo.setAttribute('position', new THREE.BufferAttribute(bb, 3));
-    this.bubbles = new THREE.Points(bGeo, new THREE.PointsMaterial({ color: '#c8ecff', size: 0.12, transparent: true, opacity: 0.85 }));
+    this.bubbles = new THREE.Points(bGeo, new THREE.PointsMaterial({ map: DOT, depthWrite: false, color: '#c8ecff', size: 0.14, transparent: true, opacity: 0.85 }));
     this.scene.add(this.bubbles, this.stationGroup);
 
     // Stars
@@ -343,7 +365,7 @@ export class World {
     for (let i = 0; i < 500; i++) { const d = randomDir().multiplyScalar(400); st.set([d.x, d.y, d.z], i * 3); }
     const stGeo = new THREE.BufferGeometry();
     stGeo.setAttribute('position', new THREE.BufferAttribute(st, 3));
-    this.stars = new THREE.Points(stGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 1.5, sizeAttenuation: false, fog: false, transparent: true }));
+    this.stars = new THREE.Points(stGeo, new THREE.PointsMaterial({ map: DOT, depthWrite: false, color: '#ffffff', size: 3, sizeAttenuation: false, fog: false, transparent: true }));
     this.scene.add(this.stars);
 
     // Relic, meteor and courier drone
@@ -359,7 +381,7 @@ export class World {
     this.meteorMesh.add(shard, trail, pillar);
     this.meteorMesh.visible = false;
     this.scene.add(this.meteorMesh);
-    this.drone = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.25, 0.6), toon('#e3833a'));
+    this.drone = new THREE.Mesh(rbox(0.6, 0.25, 0.6), toon('#e3833a'));
     this.drone.visible = false;
     this.scene.add(this.drone);
 
@@ -383,8 +405,7 @@ export class World {
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
-    this.pixel = Math.max(2, Math.round(h / 230));
-    this.renderer.setSize(Math.ceil(w / this.pixel), Math.ceil(h / this.pixel), false);
+    this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -401,11 +422,11 @@ export class World {
     const nCrawl = Math.min(24, S.count(s, 'crawler'));
     while (this.crawlers.length < nCrawl) {
       const mesh = new THREE.Group();
-      const b = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.45, 1.0), toon('#e3a55c'));
+      const b = new THREE.Mesh(rbox(0.8, 0.45, 1.0), toon('#e3a55c'));
       b.position.y = 0.4;
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.05), glow('#7ff3ff'));
+      const eye = new THREE.Mesh(rbox(0.4, 0.1, 0.05, 0.02), glow('#7ff3ff'));
       eye.position.set(0, 0.5, -0.52);
-      const tread = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.22, 1.1), toon('#2a2438'));
+      const tread = new THREE.Mesh(rbox(1.0, 0.22, 1.1), toon('#2a2438'));
       tread.position.y = 0.12;
       mesh.add(b, eye, tread);
       mesh.scale.setScalar(0.6);
@@ -416,7 +437,7 @@ export class World {
     const nCyc = Math.min(8, S.count(s, 'cyclone'));
     while (this.cyclones.length < nCyc) {
       const i = this.cyclones.length;
-      const c = new THREE.Mesh(new THREE.ConeGeometry(1.6, 6, 8, 3, true), toon('#d8a56e', { transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+      const c = new THREE.Mesh(new THREE.ConeGeometry(1.6, 6, 24, 3, true), toon('#d8a56e', { transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
       c.geometry.rotateX(Math.PI);
       c.geometry.translate(0, 3, 0);
       const a = (i / 8) * Math.PI * 2;
@@ -428,7 +449,7 @@ export class World {
     }
     const nSw = Math.min(6, S.count(s, 'sweeper'));
     while (this.sweepers.length < nSw) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.25, 4, 12), toon('#c9c4d8'));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.25, 12, 32), toon('#c9c4d8'));
       ring.userData.axis = randomDir();
       ring.userData.phase = Math.random() * Math.PI * 2;
       this.sweepers.push(ring);

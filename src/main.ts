@@ -1,5 +1,5 @@
-import '@fontsource/pixelify-sans/400.css';
-import '@fontsource/pixelify-sans/500.css';
+import '@fontsource/fredoka/400.css';
+import '@fontsource/fredoka/600.css';
 import './style.css';
 import { GEAR, LOG_LINES, MACHINES, MILESTONES, PHASE_UNLOCK, RELICS, TECH, gearEffect } from './data.ts';
 import type { GearId, MilestoneDef } from './data.ts';
