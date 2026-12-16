@@ -187,6 +187,8 @@ function settingsModal() {
         <button class="btn danger" id="wipe">Start over</button>
       </div>
       <p class="stats" style="margin-top:12px">Planet <b>${escapeHtml(state.planetName)}</b> · Played <b>${fmtTime(state.playTime)}</b> · Dust cleared <b>${fmt(state.totalDust)}</b> · Matter made <b>${fmt(state.totalMatter)}</b></p>
+      <p class="kicker" style="margin-top:14px">Credits</p>
+      <p class="stats">Made by Alex. Some 3D models were made with Meshy (meshy.ai), used under CC BY 4.0. Font: Fredoka (SIL Open Font License).</p>
       <div class="row"><button class="btn primary" id="close">Close</button></div>`;
     const q = <T extends HTMLElement>(id: string) => m.querySelector<T>('#' + id)!;
     const code = q<HTMLTextAreaElement>('code');
