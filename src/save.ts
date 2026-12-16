@@ -54,6 +54,7 @@ function parse(raw: string | null): GameState | null {
       bots: Array.isArray(data.bots) ? data.bots : [],
       drone: data.drone ?? base.drone,
       modules: Array.isArray(data.modules) ? data.modules : [],
+      tankValue: data.tankValue ?? data.tank ?? 0,
     } as GameState;
   } catch {
     return null;

@@ -18,7 +18,7 @@ import { PLANET_RADIUS as R } from './data.ts';
 export interface LogEntry { t: number; text: string }
 export type Vec3 = [number, number, number];
 /** A Crawler Vac out in the world: drives to dusty ground, fills up, drives home to unload. */
-export interface Bot { p: Vec3; f: Vec3; target: number; load: number; mode: 'go' | 'clean' | 'home' }
+export interface Bot { p: Vec3; f: Vec3; target: number; /** bag fill (bulk) */ load: number; /** what the bag is worth in dust value */ value?: number; mode: 'go' | 'clean' | 'home' }
 /** The courier drone: flies out to GARDENER when the tank is full, takes the dust, flies it home. */
 export interface Drone { mode: 'idle' | 'out' | 'back'; p: Vec3; load: number }
 export interface HistoryPoint { t: number; hab: number; ground: number; atmos: number; water: number }
@@ -28,6 +28,8 @@ export interface GameState {
   planetName: string;
   matter: number;
   tank: number;
+  /** Dust value in the tank. Rich regions pack more value into the same tank space. */
+  tankValue: number;
   /** Water in GARDENER's pack. */
   water: number;
   totalDust: number;
@@ -68,7 +70,17 @@ export interface GameState {
 
 /** Dust units on a full point in each region. */
 export const regionCap = (r: number) => DUST_UNIT * REGIONS[r].richness;
+/** How much value one unit of tank space holds in region r. Far regions hold more dust, but it is denser and
+ *  richer, so a point there takes only a few times longer to vacuum than on the Landing Plain. */
+export const density = (r: number) => Math.pow(REGIONS[r].richness / REGIONS[0].richness, 0.5);
 const pointCap = (i: number) => regionCap(POINT_REGION[i]);
+/** Matter value of one unit of tank space of carpet dust from region r. */
+const VALUE_SHARE = 0.3;
+export const valuePerBulk = (r: number) => Math.pow(density(r), VALUE_SHARE);
+/** Bulk (tank space) a full point holds. */
+const pointBulk = (i: number) => pointCap(i) / density(POINT_REGION[i]);
+/** How many times thicker the carpet is in region r than on the Landing Plain (in tank space). */
+export const thickness = (r: number) => regionCap(r) / density(r) / (regionCap(0) / density(0));
 export const regionGroundTotal = (r: number) => REGION_POINTS[r].length * regionCap(r);
 export const regionAirStart = (r: number) => regionGroundTotal(r) * AIR_RATIO;
 /** New dust drifting in from space over each region, per second. Filters turn it into Matter. */
@@ -84,6 +96,7 @@ export function newState(): GameState {
     planetName: 'Second Spring',
     matter: 0,
     tank: 0,
+    tankValue: 0,
     water: 0,
     totalDust: 0,
     totalO2: 0,
@@ -274,34 +287,39 @@ export const totalAir = (s: GameState) => s.air.reduce((a, b) => a + b, 0);
 
 // ---------------------------------------------------------------- player actions
 
-/** Sucks loose dust (a pile) into the tank. Returns how much fit. */
-export function collect(s: GameState, amount: number): number {
-  const take = Math.max(0, Math.min(amount, tankCap(s) - s.tank));
+/** Sucks loose dust (a pile worth `value`, from region r) into the tank. Returns the value taken. */
+export function collect(s: GameState, value: number, r = 0): number {
+  const dens = density(r);
+  const take = Math.max(0, Math.min(value / dens, tankCap(s) - s.tank));
   s.tank += take;
-  s.totalDust += take;
-  return take;
+  s.tankValue += take * dens;
+  s.totalDust += take * dens;
+  return take * dens;
 }
 
 /** Vacuums the dust carpet on grid points, sharing `budget` dust units between them. Returns dust taken. */
 export function vacuumPoints(s: GameState, pts: number[], budget: number): number {
   let room = Math.min(budget, tankCap(s) - s.tank);
   let taken = 0;
+  let value = 0;
   for (let pass = 0; pass < 2 && room > 1e-6; pass++) {
     const dusty = pts.filter((i) => s.dust[i] > 0);
     if (!dusty.length) break;
     const share = room / dusty.length;
     for (const i of dusty) {
-      const cap = pointCap(i);
+      const cap = pointBulk(i);
       const t = Math.min(share, s.dust[i] * cap);
       s.dust[i] = Math.max(0, s.dust[i] - t / cap);
       if (s.dust[i] < 0.002) s.dust[i] = 0;
       taken += t;
+      value += t * valuePerBulk(POINT_REGION[i]);
       room -= t;
       markDirty(i);
     }
   }
   s.tank += taken;
-  s.totalDust += taken;
+  s.tankValue += value;
+  s.totalDust += value;
   return taken;
 }
 
@@ -334,10 +352,11 @@ export function refill(s: GameState): number {
 
 /** Empties the tank at the Base. Returns the Matter made. */
 export function deposit(s: GameState): number {
-  const m = s.tank * refineYield(s) * relicMult(s);
+  const m = s.tankValue * refineYield(s) * relicMult(s);
   s.matter += m;
   s.totalMatter += m;
   s.tank = 0;
+  s.tankValue = 0;
   return m;
 }
 
@@ -413,9 +432,11 @@ function botsWork(s: GameState, dt: number) {
         const dist = Math.acos(Math.max(-1, Math.min(1, b.p[1]))) * R;
         const t = Math.min(time, dist / speed);
         if (moveToward(b.p, BASE, speed * t, b.f)) {
-          s.totalDust += b.load;
-          earn(s, b.load * relicMult(s));
+          const v = b.value ?? b.load;
+          s.totalDust += v;
+          earn(s, v * relicMult(s));
           b.load = 0;
+          b.value = 0;
           b.mode = 'go';
           b.target = -1;
         }
@@ -436,11 +457,13 @@ function botsWork(s: GameState, dt: number) {
         if (budget > 0) {
           const dusty = pts.filter((i) => s.dust[i] > 0);
           for (const i of dusty) {
+            // Crawlers are small: they get only part of the dense-dust advantage the player's vacuum has.
             const c = pointCap(i);
             const t2 = Math.min(budget / dusty.length, s.dust[i] * c);
             s.dust[i] = Math.max(0, s.dust[i] - t2 / c);
             if (s.dust[i] < 0.002) s.dust[i] = 0;
             got += t2;
+            b.value = (b.value ?? 0) + t2;
             markDirty(i);
           }
         }
@@ -471,8 +494,9 @@ function droneWork(s: GameState, dt: number, events: string[]) {
   }
   if (d.mode === 'out') {
     if (moveToward(d.p, vnorm(s.player.p), sp * dt)) {
-      d.load = s.tank;
+      d.load = s.tankValue;
       s.tank = 0;
+      s.tankValue = 0;
       d.mode = 'back';
       events.push('dronePick');
     }

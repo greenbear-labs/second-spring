@@ -894,7 +894,7 @@ export class World {
           const share = (dustyPts ? budget * 0.5 : budget) / near.length;
           for (const i of near) {
             const p = this.piles[i];
-            const got = S.collect(s, Math.min(p.amount, share));
+            const got = S.collect(s, Math.min(p.amount, share * S.density(p.region ?? 0)), p.region ?? 0);
             p.amount -= got;
             ev.sucked += got;
             if (Math.random() < dt * 14) this.addMote(p.pos);

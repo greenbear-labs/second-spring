@@ -659,7 +659,8 @@ function handle(ev: ReturnType<World['update']>, events: string[], dt: number) {
   if (ev.region !== currentRegion) {
     currentRegion = ev.region;
     const reg = REGIONS[currentRegion];
-    toast(`${reg.name} · ${reg.blurb}`, 3200);
+    const thick = S.thickness(currentRegion);
+    toast(`${reg.name} · ${reg.blurb}${thick > 1.5 ? ` Dust here is ${Math.round(thick)}x thicker: upgrade Suction and Tank.` : ''}`, 4000);
     sheetKey = '';
   }
   if (ev.sectionCleared !== undefined) {
