@@ -53,10 +53,24 @@ function once(flag: string, fn: () => void) {
   state.flags[flag] = true;
   fn();
 }
+/** Shows a short note. Repeats of a note already on screen are grouped (×2, ×3…) and at most 3 show at once. */
+const toastTimers = new WeakMap<HTMLElement, number>();
 function toast(text: string, ms = 2600) {
+  const box = $('toast');
+  const same = [...box.children].find((c) => (c as HTMLElement).dataset.text === text) as HTMLElement | undefined;
+  if (same) {
+    const n = Number(same.dataset.count ?? 1) + 1;
+    same.dataset.count = String(n);
+    same.textContent = `${text} ×${n}`;
+    clearTimeout(toastTimers.get(same));
+    toastTimers.set(same, window.setTimeout(() => same.remove(), ms));
+    return;
+  }
   const t = el('div', 'toast', text);
-  $('toast').append(t);
-  setTimeout(() => t.remove(), ms);
+  t.dataset.text = text;
+  box.append(t);
+  while (box.children.length > 3) box.firstElementChild!.remove();
+  toastTimers.set(t, window.setTimeout(() => t.remove(), ms));
 }
 function floatText(text: string, color = 'var(--good)') {
   const f = el('div', 'float', text);
@@ -333,6 +347,10 @@ if (icon('hud_map')) $('mapBtn').innerHTML = `<img alt="" src="${icon('hud_map')
 type Sheet = 'base' | 'build' | 'log' | 'map' | null;
 let sheet: Sheet = null;
 let currentRegion = 0;
+let regionSettle = 0;
+const regionToasted: Record<number, number> = { 0: 0 };
+let pendingDeposit = 0;
+let depositTimer = 0;
 let mapCanvas: HTMLCanvasElement | null = null;
 let mapDrawn = 0;
 let sheetKey = '';
@@ -642,7 +660,7 @@ function handle(ev: ReturnType<World['update']>, events: string[], dt: number) {
   if (ev.sucked > 0) {
     once('firstSuck', () => log('firstSuck'));
     suckSound -= dt;
-    if (suckSound <= 0) { sfx('tap'); suckSound = 0.11; }
+    if (suckSound <= 0) { sfx('tap'); suckSound = 0.28; }
   }
   if (ev.tankFull && !fullNoted && !S.hasTech(state, 'courier')) {
     fullNoted = true;
@@ -650,18 +668,30 @@ function handle(ev: ReturnType<World['update']>, events: string[], dt: number) {
     once('tankFull', () => log('tankFull'));
   }
   if (state.tank < S.tankCap(state)) fullNoted = false;
-  if (ev.deposited > 0) {
+  // Deposits near the Base can happen every frame: add them up and show one chime and one number at a time.
+  depositTimer -= dt;
+  if (ev.deposited > 0) pendingDeposit += ev.deposited;
+  if (pendingDeposit > 0 && depositTimer <= 0) {
     sfx('refine');
-    floatText(`+${fmt(ev.deposited)} Matter`);
+    floatText(`+${fmt(pendingDeposit)} Matter`);
+    pendingDeposit = 0;
+    depositTimer = 1.5;
+  }
+  if (ev.deposited > 0) {
     once('firstDeposit', () => { log('firstDeposit'); toast(touch ? 'Tap Base to spend Matter' : 'Press E to spend Matter'); });
   }
   if (ev.nearBase !== nearBase) nearBase = ev.nearBase;
+  // Region names only pop up once you've really arrived (a few seconds inside), and not again for a while.
   if (ev.region !== currentRegion) {
     currentRegion = ev.region;
+    regionSettle = 2.5;
+    sheetKey = '';
+  }
+  if (regionSettle > 0 && (regionSettle -= dt) <= 0 && performance.now() - (regionToasted[currentRegion] ?? -1e9) > 90_000) {
+    regionToasted[currentRegion] = performance.now();
     const reg = REGIONS[currentRegion];
     const thick = S.thickness(currentRegion);
     toast(`${reg.name} · ${reg.blurb}${thick > 1.5 ? ` Dust here is ${Math.round(thick)}x thicker: upgrade Suction and Tank.` : ''}`, 4000);
-    sheetKey = '';
   }
   if (ev.sectionCleared !== undefined) {
     sfx('upgrade');
