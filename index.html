@@ -11,7 +11,7 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>Second Spring</title>
-    <meta name="claude:search" content="A third-person pixel-art 3D game about terraforming a tiny dusty planet. Walk a little robot around the globe with a joystick, vacuum dust piles, carry them back to your lander to refine, and buy upgrades, helper bots and oxygen stations as the brown sky turns blue. Retro chiptune music, relics and milestones." />
+    <meta name="claude:search" content="A cute, smooth third-person 3D game about terraforming a tiny dusty planet. Walk a little robot around the globe with a joystick, vacuum a carpet of dust region by region, carry it back to your lander to refine, and buy upgrades, helper bots, air filters, oxygen stations and sprinklers as the brown sky turns blue. Retro chiptune music, relics and milestones." />
   </head>
   <body>
     <div id="app">
@@ -24,6 +24,7 @@
           <div class="hab-pct" id="habPct">0.0%</div>
         </div>
         <div id="nextGoal"></div>
+        <button id="mapBtn" class="icon-btn" aria-label="Planet map" hidden></button>
         <button id="logBtn" class="icon-btn" aria-label="Ship log and relics">&#9776;</button>
         <button id="settingsBtn" class="icon-btn" aria-label="Settings">&#9881;</button>
       </header>
@@ -34,6 +35,7 @@
         <span class="tank-bar"><span id="tankFill"></span></span>
         <span id="tankText"></span>
       </div>
+      <div id="regionTag"></div>
       <div id="status"></div>
       <div id="homeArrow" hidden><div class="arrow"></div><span id="homeText"></span></div>
       <div id="hint"></div>
@@ -42,6 +44,7 @@
       <div id="actions">
         <button id="baseBtn" class="act" hidden>Base</button>
         <button id="buildBtn" class="act" hidden>Build</button>
+        <button id="sprayBtn" class="act mid" aria-label="Hold to spray water" hidden>SPRAY</button>
         <button id="suckBtn" class="act big" aria-label="Hold to vacuum">VAC</button>
       </div>
 

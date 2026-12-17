@@ -6,10 +6,11 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 // `npm run build:single` makes one self-contained HTML file in dist-single/ for quick previews.
 export default defineConfig(({ mode }) => {
   if (mode === 'single') {
-    return { plugins: [viteSingleFile()], build: { outDir: 'dist-single' }, define: { 'import.meta.env.VITE_SINGLEFILE': '"1"' } };
+    return { plugins: [viteSingleFile()], build: { outDir: 'dist-single', target: 'es2022', assetsInlineLimit: 100_000_000 }, define: { 'import.meta.env.VITE_SINGLEFILE': '"1"' } };
   }
   return {
     base: './',
+    build: { target: 'es2022' },
     plugins: [
       VitePWA({
         registerType: 'autoUpdate',
@@ -29,7 +30,7 @@ export default defineConfig(({ mode }) => {
             { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ],
         },
-        workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}'] },
+        workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2,glb}'] },
       }),
     ],
   };

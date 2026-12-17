@@ -205,6 +205,11 @@ export class GameAudio {
       const oct = s16 % 8 < 4 ? 5 : 6;
       this.tone(this.music, t, freq(midi(name + oct)), STEP * 0.8, 0.09, this.pulse12);
     }
+    // Phase 3 layer: water drops, a soft sine that slides down on the off-beats.
+    if (this.layer >= 3 && (s16 === 3 || s16 === 11 || (s16 === 14 && bar % 2 === 1))) {
+      const n = midi(chord[(s16 + bar) % 3] + '6');
+      this.tone(this.music, t, freq(n), STEP * 1.2, 0.12, 'sine', freq(n - 5));
+    }
   }
 
   sfx(kind: Sfx) {

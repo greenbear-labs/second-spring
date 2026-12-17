@@ -133,6 +133,9 @@ const SPRITES: Record<string, string[]> = {
 
 const cache: Record<string, string> = {};
 
+/** Pictures rendered from the 3D models replace the pixel sprites when available. */
+export function setIcons(pics: Record<string, string>) { Object.assign(cache, pics); }
+
 export function icon(id: string): string {
   if (cache[id]) return cache[id];
   const rows = SPRITES[id];
