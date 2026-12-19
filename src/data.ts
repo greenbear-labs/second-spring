@@ -1,193 +1,186 @@
 // All balance data for Second Spring lives here so it can be tuned without touching game code.
+//
+// The loop: every patch of ground goes through five stages, one tool each.
+//   Vacuum the dust → scrub the dust clouds out of the sky → till → seed → water → grass grows.
+// You hold one tool at a time and swap tools at a Tool Rack (inside the Base, or at a region's station).
 
-export type PhaseId = 1 | 2 | 3;
+export type ToolId = 'vacuum' | 'scrubber' | 'tiller' | 'seeds' | 'can';
 
-/** Upgrades to GARDENER's own gear. Bought in levels at the Base. */
+export interface ToolDef { id: ToolId; name: string; short: string; verb: string; desc: string; color: string }
+export const TOOLS: ToolDef[] = [
+  { id: 'vacuum', name: 'Vacuum', short: 'VAC', verb: 'Vacuum', desc: 'Lifts the dust carpet and dust piles into your tank.', color: '#e3833a' },
+  { id: 'scrubber', name: 'Air Scrubber', short: 'SCRUB', verb: 'Scrub', desc: 'Point it up under a dust cloud and pull the cloud down into your tank.', color: '#8a7dff' },
+  { id: 'tiller', name: 'Tiller', short: 'TILL', verb: 'Till', desc: 'Turns clean bare ground into soft brown rows.', color: '#b06a3a' },
+  { id: 'seeds', name: 'Seed Bag', short: 'SEED', verb: 'Sow', desc: 'Sows grass seed on tilled rows. Refill it at any Tool Rack.', color: '#d9c25a' },
+  { id: 'can', name: 'Watering Can', short: 'WATER', verb: 'Water', desc: 'Waters seeded ground so the grass can grow. Refill it at any Tool Rack.', color: '#3fd0c9' },
+];
+export const tool = (id: ToolId) => TOOLS.find((t) => t.id === id)!;
+
+/** Upgrades to GARDENER and the tools. Bought in levels at the Workbench in the Base. */
 export interface GearDef {
   id: GearId;
-  phase: PhaseId;
+  /** The tool this upgrade belongs to; it shows once that tool is unlocked. */
+  tool?: ToolId;
   name: string;
   desc: string;
   baseCost: number;
   growth: number;
   max: number;
 }
-export type GearId = 'suction' | 'nozzle' | 'tank' | 'speed' | 'refine' | 'pack' | 'rotor';
+export type GearId = 'suction' | 'nozzle' | 'tank' | 'speed' | 'refine' | 'rotor' | 'scrub' | 'tiller' | 'bag';
 
 export const GEAR: GearDef[] = [
-  { id: 'suction', phase: 1, name: 'Suction Motor', desc: 'Pull dust in faster.', baseCost: 15, growth: 1.9, max: 25 },
-  { id: 'tank', phase: 1, name: 'Bigger Tank', desc: 'Carry more dust per trip.', baseCost: 20, growth: 1.8, max: 25 },
-  { id: 'nozzle', phase: 1, name: 'Wide Nozzle', desc: 'Clean and water a wider strip.', baseCost: 40, growth: 2.3, max: 10 },
-  { id: 'speed', phase: 1, name: 'Leg Servos', desc: 'Walk faster.', baseCost: 60, growth: 2.4, max: 8 },
-  { id: 'refine', phase: 1, name: 'Fine Mesh', desc: 'More Matter from every scoop of dust.', baseCost: 300, growth: 3, max: 8 },
-  { id: 'rotor', phase: 1, name: 'Drone Rotors', desc: 'The courier drone flies faster.', baseCost: 50_000, growth: 2.0, max: 10 },
-  { id: 'pack', phase: 3, name: 'Water Pack', desc: 'Carry more water for spraying.', baseCost: 30_000, growth: 2.2, max: 15 },
+  { id: 'suction', tool: 'vacuum', name: 'Suction Motor', desc: 'Pull dust in faster.', baseCost: 15, growth: 1.9, max: 25 },
+  { id: 'tank', tool: 'vacuum', name: 'Bigger Tank', desc: 'Carry more dust per trip.', baseCost: 20, growth: 1.8, max: 25 },
+  { id: 'nozzle', tool: 'vacuum', name: 'Wide Nozzle', desc: 'Every tool reaches a wider strip of ground.', baseCost: 40, growth: 2.3, max: 10 },
+  { id: 'speed', name: 'Leg Servos', desc: 'Walk faster.', baseCost: 60, growth: 2.4, max: 8 },
+  { id: 'refine', name: 'Fine Mesh', desc: 'More Matter from every scoop of dust.', baseCost: 300, growth: 3, max: 8 },
+  { id: 'scrub', tool: 'scrubber', name: 'Scrubber Fan', desc: 'The Air Scrubber pulls clouds down faster.', baseCost: 400, growth: 2.0, max: 20 },
+  { id: 'tiller', tool: 'tiller', name: 'Sharp Tines', desc: 'Till, sow and water faster.', baseCost: 1_500, growth: 2.1, max: 15 },
+  { id: 'bag', tool: 'seeds', name: 'Big Pockets', desc: 'The Seed Bag and Watering Can hold more.', baseCost: 2_000, growth: 2.0, max: 15 },
+  { id: 'rotor', name: 'Drone Rotors', desc: 'The courier drone flies faster.', baseCost: 20_000, growth: 2.0, max: 10 },
 ];
 
 export const gearEffect: Record<GearId, (l: number) => number> = {
-  suction: (l) => 5 * Math.pow(1.35, l), // dust per second while vacuuming
+  suction: (l) => 5 * Math.pow(1.3, l), // dust per second while vacuuming
   tank: (l) => Math.round(30 * Math.pow(1.7, l)),
   nozzle: (l) => 2.4 + 0.5 * l, // reach in metres
   speed: (l) => 7 + 1.1 * l, // metres per second
   refine: (l) => 1 + 0.5 * l, // Matter per dust
-  pack: (l) => Math.round(40 * Math.pow(1.6, l)), // water units; one unit soaks one patch of ground
   rotor: (l) => 9 * Math.pow(1.25, l), // courier drone speed, metres per second
+  scrub: (l) => 4 * Math.pow(1.4, l), // air dust per second pulled out of a cloud
+  tiller: (l) => 6 * Math.pow(1.3, l), // ground points tilled, sown or watered per second
+  bag: (l) => Math.round(60 * Math.pow(1.5, l)), // points of seed in the bag and water in the can
 };
 
-/**
- * Machines. Helpers and settlers work planet-wide and you can own many.
- * Everything else is built in a region, has a limit per region, and cares for that region only.
- */
-export type MachineKind = 'helper' | 'settler' | 'filter' | 'station' | 'water' | 'sprinkler' | 'seeder';
-export interface MachineDef {
-  id: string;
-  phase: PhaseId;
-  kind: MachineKind;
-  name: string;
-  desc: string;
-  baseCost: number;
-  rate: number;
-  /** Most of this machine one region can hold. Absent = no limit and not tied to a region. */
-  limit?: number;
-}
-
-export const MACHINES: MachineDef[] = [
-  { id: 'crawler', phase: 1, kind: 'helper', name: 'Crawler Vac', desc: 'A little bot that drives out, vacuums the carpet and brings the dust home.', baseCost: 50, rate: 1.2 },
-  { id: 'cyclone', phase: 1, kind: 'settler', name: 'Dust Cyclone', desc: 'A tame whirlwind that pulls dust out of the sky before it can fall.', baseCost: 600, rate: 12 },
-  { id: 'sweeper', phase: 1, kind: 'settler', name: 'Orbital Sweeper', desc: 'A ring in orbit that drinks the haze.', baseCost: 7_000, rate: 90 },
-  { id: 'filter', phase: 2, kind: 'filter', name: 'Air Filter', desc: 'Catches falling dust over this region, so cleaned ground stays clean.', baseCost: 400, rate: 0, limit: 1 },
-  { id: 'pod', phase: 2, kind: 'station', name: 'Electrolysis Pod', desc: 'Splits oxygen out of buried ice.', baseCost: 1_500, rate: 4, limit: 1 },
-  { id: 'algae', phase: 2, kind: 'station', name: 'Algae Vat', desc: 'Green soup that breathes out air.', baseCost: 6_000, rate: 12, limit: 5 },
-  { id: 'tower', phase: 2, kind: 'station', name: 'Atmosphere Tower', desc: 'A chimney taller than the clouds.', baseCost: 120_000, rate: 160, limit: 1 },
-  { id: 'comet', phase: 2, kind: 'station', name: 'Comet Dish', desc: 'Nudges ice comets into a long, slow fall.', baseCost: 1_500_000, rate: 1_400, limit: 1 },
-  { id: 'melter', phase: 3, kind: 'water', name: 'Ice Melter', desc: 'Warms buried ice until it runs into the reservoir.', baseCost: 40_000, rate: 6, limit: 1 },
-  { id: 'sprinkler', phase: 3, kind: 'sprinkler', name: 'Sprinkler', desc: 'Keeps this region\'s clean ground damp, using reservoir water.', baseCost: 60_000, rate: 1.5, limit: 1 },
-  { id: 'pump', phase: 3, kind: 'water', name: 'Aquifer Pump', desc: 'Drills down to old water sleeping under the rock.', baseCost: 450_000, rate: 45, limit: 1 },
-  { id: 'seeder', phase: 3, kind: 'seeder', name: 'Cloud Seeder', desc: 'Grows clouds. Clouds slow drying and help oxygen stations.', baseCost: 3_000_000, rate: 60, limit: 1 },
-  { id: 'mirror', phase: 3, kind: 'water', name: 'Polar Mirror', desc: 'Bends sunlight onto the ice caps.', baseCost: 30_000_000, rate: 450, limit: 1 },
-];
-
-/** What each kind of machine makes, for shop labels. */
-export const KIND_UNIT: Record<MachineKind, string> = {
-  helper: 'dust/s', settler: 'air dust/s', filter: '', station: 'O2/s', water: 'water/s', sprinkler: 'patches/s', seeder: 'cloud/s',
-};
-/** Region machines cost this much more for each one you already own. */
-export const BUILD_GROWTH = 1.6;
-
-/** Base modules: one-time buildings attached to the Base that open new parts of the game. */
-export interface ModuleDef { id: string; phase: PhaseId; name: string; desc: string; cost: number }
+/** Base panels: rooms inside the Base that start dark and light up when you buy them. */
+export interface ModuleDef { id: string; name: string; desc: string; cost: number }
 export const MODULES: ModuleDef[] = [
-  { id: 'map', phase: 1, name: 'Map Room', desc: 'A planet map with every region, plus charts of your progress.', cost: 200 },
-  { id: 'lab', phase: 1, name: 'Science Lab', desc: 'Opens Research: one-time upgrades for you and your machines.', cost: 1_200 },
-  { id: 'well', phase: 3, name: 'Water Tower', desc: 'Stores water from your machines and refills your Water Pack at the Base.', cost: 25_000 },
+  { id: 'map', name: 'Map & Data Panel', desc: 'A planet map with every region and its five stages, plus charts of your progress.', cost: 200 },
+  { id: 'lab', name: 'Science Lab', desc: 'Opens Research: one-time upgrades for you, your bots and your filters.', cost: 1_200 },
+  { id: 'drone', name: 'Drone Bay', desc: 'A courier drone. When your tank is full it flies out, takes the dust, and carries it home.', cost: 8_000 },
 ];
 
-/** One-time upgrades bought at the Base. Need the Science Lab. */
-export interface TechDef { id: string; phase: PhaseId; name: string; desc: string; cost: number }
-
+/** One-time upgrades bought at the Science Lab. */
+export interface TechDef { id: string; name: string; desc: string; cost: number; needs?: ToolId }
 export const TECH: TechDef[] = [
-  { id: 'filters', phase: 1, name: 'Static Filters', desc: 'Crawler Vacs and Dust Cyclones work twice as fast, and Crawlers drive faster.', cost: 6_000 },
-  { id: 'courier', phase: 1, name: 'Courier Drone', desc: 'When your tank is full, a drone flies out, takes the dust and carries it home. The farther you are, the longer the round trip.', cost: 40_000 },
-  { id: 'lens', phase: 1, name: 'Orbital Lens', desc: 'Orbital Sweepers work twice as fast.', cost: 60_000 },
-  { id: 'catalyst', phase: 2, name: 'Catalyst Plates', desc: 'Pods and Algae Vats work twice as fast.', cost: 20_000 },
-  { id: 'winds', phase: 2, name: 'Calm Winds', desc: 'Thicker air settles dust: helpers get a bonus from Atmosphere.', cost: 150_000 },
-  { id: 'vents', phase: 2, name: 'Thermal Vents', desc: 'All oxygen stations work twice as fast.', cost: 600_000 },
-  { id: 'coils', phase: 3, name: 'Heat Coils', desc: 'Ice Melters and Aquifer Pumps work twice as fast.', cost: 300_000 },
-  { id: 'mist', phase: 3, name: 'Fine Mist', desc: 'Sprinklers water twice as much ground.', cost: 800_000 },
-  { id: 'cistern', phase: 3, name: 'Deep Cistern', desc: 'The Water Tower holds five times as much.', cost: 2_000_000 },
-  { id: 'crystals', phase: 3, name: 'Silver Crystals', desc: 'Cloud Seeders and Polar Mirrors work twice as fast.', cost: 20_000_000 },
+  { id: 'batteries', name: 'Bot Batteries', desc: 'Every vacuum bot carries twice as much before driving home.', cost: 5_000 },
+  { id: 'static', name: 'Static Mesh', desc: 'Air Filters clog half as fast.', cost: 15_000, needs: 'scrubber' },
+  { id: 'magnet', name: 'Dust Magnet', desc: 'Your vacuum and scrubber pull from twice as far.', cost: 40_000, needs: 'scrubber' },
+  { id: 'loam', name: 'Rich Loam', desc: 'Grass grows twice as fast.', cost: 60_000, needs: 'tiller' },
+  { id: 'dew', name: 'Dew Catchers', desc: 'Tool Racks refill your Seed Bag and Watering Can twice as full.', cost: 120_000, needs: 'tiller' },
 ];
 
-/** Which tech doubles which machine. */
-export const MACHINE_TECH: Record<string, string[]> = {
-  crawler: ['filters'],
-  cyclone: ['filters'],
-  sweeper: ['lens'],
-  pod: ['catalyst', 'vents'],
-  algae: ['catalyst', 'vents'],
-  tower: ['vents'],
-  comet: ['vents'],
-  melter: ['coils'],
-  pump: ['coils'],
-  sprinkler: ['mist'],
-  seeder: ['crystals'],
-  mirror: ['crystals'],
-};
+// ---------------------------------------------------------------- regions, stations and pads
 
-export const COST_GROWTH = 1.15;
-export const MILESTONE_COUNTS = [10, 25, 50, 100];
+/** Matter value of a unit of dust from each region. Far regions pay more. */
+export const REGION_VALUE = [1, 2, 4, 7, 12, 20, 32];
+/** Thickest dust layers found in each region. Thick patches look darker and come up one layer at a time. */
+export const REGION_MAX_LAYERS = [3, 3, 3, 5, 5, 7, 7];
+/** Cost to build each region's Terraforming Station (the Landing Plain has the Base). */
+export const STATION_COST = [0, 1_500, 6_000, 25_000, 90_000, 300_000, 1_000_000];
+/** Air Filter cost in each region (each region has two filter pads; the second costs more). */
+export const FILTER_COST = (r: number, n: number) => Math.round(250 * REGION_VALUE[r] * Math.pow(2.5, n));
 
-// Habitability: weighted sub-meters. Phases 4+ are not in this build.
-export const WEIGHTS = { ground: 10, atmos: 20, water: 20 };
-export const ATMOS_GOAL = 100_000_000;
-export const PHASE_UNLOCK = { 2: 1, 3: 18, 4: 35 } as const;
+/** Rolling vacuum bots: each station holds up to BOT_CAP, and they never leave their region. */
+export const BOT_CAP = 4;
+export const botCost = (r: number, n: number) => Math.round(60 * REGION_VALUE[r] * Math.pow(2.2, n));
+export type BotUpgrade = 'speed' | 'nozzle';
+export const BOT_UPGRADE_MAX = 8;
+export const botUpgradeCost = (r: number, which: BotUpgrade, l: number) =>
+  Math.round((which === 'speed' ? 150 : 220) * REGION_VALUE[r] * Math.pow(2.1, l));
+/** New jobs you can teach a station's bots. With every job, the region looks after itself. */
+export type BotJob = 'till' | 'seed' | 'water' | 'filters';
+export const BOT_JOBS: { id: BotJob; name: string; desc: string; cost: number; needs: ToolId }[] = [
+  { id: 'filters', name: 'Filter Duty', desc: 'Bots empty this region\'s Air Filters when they clog.', cost: 1_500, needs: 'scrubber' },
+  { id: 'till', name: 'Tilling', desc: 'Bots till clean ground, once the region is stable.', cost: 3_000, needs: 'tiller' },
+  { id: 'seed', name: 'Sowing', desc: 'Bots sow seed on tilled rows.', cost: 4_500, needs: 'tiller' },
+  { id: 'water', name: 'Watering', desc: 'Bots water seeded ground.', cost: 6_000, needs: 'tiller' },
+];
+export const botJobCost = (r: number, cost: number) => Math.round(cost * REGION_VALUE[r]);
+export const BOT_SPEED = 4; // metres per second at level 0
+export const BOT_RATE = 1.2; // dust per second at level 0
+export const BOT_REACH = 1.6; // metres
 
-// The world grid.
-/** Dust on one grid point at full carpet, in the Landing Plain. Other regions multiply it by their richness. */
-export const DUST_UNIT = 4;
-/** Air dust starts at this multiple of a region's ground dust. */
-export const AIR_RATIO = 1.5;
-/** Seconds for unfiltered air dust to mostly settle (time constant). */
-export const SETTLE_SECONDS = 1_500;
-/** Share of settling dust that lands as a thin layer on the ground; the rest gathers into piles. */
-export const SETTLE_TO_GROUND = 0.1;
-/** A section counts as clean when this share of its points are clean. */
-export const SECTION_CLEAN = 0.95;
-/** Seconds for soaked ground to dry out with no clouds. */
-export const DRY_SECONDS = 1_200;
-/** Ground at or above this moisture (0-255) counts as damp. */
-export const DAMP = 100;
-export const RESERVOIR_CAP = 5_000;
-export const LAKE_GOAL = 3_000_000;
-export const CLOUD_GOAL = 1_000_000;
-
-export const RELIC_BONUS = 0.05;
+// ---------------------------------------------------------------- the world grid
 
 export const PLANET_RADIUS = 42;
+/** Dust in one layer on one grid point. */
+export const DUST_UNIT = 2;
+/** A region's dust clouds hold this many times one layer of its ground dust. */
+export const AIR_RATIO = 0.5;
+/** Seconds for unfiltered cloud dust to mostly settle into piles (time constant). */
+export const SETTLE_SECONDS = 1_500;
+/** New dust drifting in from space, per second, as a share of a region's starting clouds. Filters catch it. */
+export const INFALL = 0.0001;
+/** Scrubbed cloud dust is light and fluffy: it takes this much tank space per unit. */
+export const AIR_BULK = 0.5;
+/** A section counts as clean when this share of its points are clean. */
+export const SECTION_CLEAN = 0.95;
+/** A region is stable (ready to plant) when this much ground is clean... */
+export const STABLE_GROUND = 0.85;
+/** ...and the clouds are down to this share of what they started at. */
+export const STABLE_AIR = 0.25;
+/** Seconds for watered seed to grow into grass. */
+export const GROW_SECONDS = 50;
+/** Air Filters: time constant for pulling a region's clouds down, and how much they hold before clogging. */
+export const FILTER_SECONDS = 400;
+export const FILTER_HOLD = 0.2; // share of the region's starting clouds
+/** Habitability weights per region: ground, sky, grass. */
+export const WEIGHTS = { ground: 25, sky: 25, grass: 50 };
+/** Share of the Landing Plain that must be clean before the Air Scrubber is ready. */
+export const SCRUBBER_UNLOCK = 0.5;
+
+export const RELIC_BONUS = 0.05;
 export const PILE_COUNT = 160;
-export const BASE_RADIUS = 4.5; // stand this close to the Base to unload and shop
+export const BASE_RADIUS = 7; // the Base's wall, in metres from its centre
+export const PAD_RADIUS = 3; // ground within this of a pad must be clean before you can build on it
+export const INTERACT_RADIUS = 2.4;
 
-export interface RelicDef { id: string; phase: PhaseId; name: string; text: string }
+export interface RelicDef { id: string; region: number; name: string; text: string }
 
+/** One story moment per region: a relic buried in a glinting dust pile once the region is half clean. */
 export const RELICS: RelicDef[] = [
-  { id: 'casing', phase: 1, name: 'Seed Casing', text: 'A hollow seed made of glass. Something grew in it once, a long time ago.' },
-  { id: 'bolt', phase: 1, name: 'Stamped Bolt', text: 'A machine bolt. The thread pitch matches my own parts exactly.' },
-  { id: 'tile', phase: 1, name: 'Painted Tile', text: 'Blue paint, faded almost white. Someone here knew what a sky looked like.' },
-  { id: 'tower', phase: 2, name: 'Cracked Tower Cap', text: 'The top of an oxygen tower. Same shape as mine. Older than the dust.' },
-  { id: 'glass', phase: 2, name: 'Etched Glass', text: 'Words cut into glass: "Keep going. It works. It worked."' },
-  { id: 'shell', phase: 3, name: 'Tiny Shell', text: 'A spiral shell, smaller than my fingertip. There was a sea here once.' },
-  { id: 'gauge', phase: 3, name: 'Rain Gauge', text: 'A glass tube with marks up the side. The last reading, scratched beside it: full.' },
+  { id: 'deed', region: 0, name: 'Folded Deed', text: 'My own deed of sale, tucked in the lander door. "One planet, as seen. No refunds." I laughed when I bought it. I still do.' },
+  { id: 'bolt', region: 1, name: 'Stamped Bolt', text: 'A machine bolt. The thread pitch matches my own parts exactly. Someone like me was here.' },
+  { id: 'tile', region: 2, name: 'Painted Tile', text: 'Blue paint, faded almost white. Someone here knew what a sky looked like.' },
+  { id: 'shell', region: 3, name: 'Tiny Shell', text: 'A spiral shell, smaller than my fingertip. There was a sea here once.' },
+  { id: 'casing', region: 4, name: 'Seed Casing', text: 'A hollow seed made of glass. Something grew in it once, a long time ago.' },
+  { id: 'glass', region: 5, name: 'Etched Glass', text: 'Words cut into glass: "Keep going. It works. It worked."' },
+  { id: 'gauge', region: 6, name: 'Rain Gauge', text: 'A glass tube with marks up the side. The last reading, scratched beside it: full.' },
 ];
 
 export interface MilestoneDef { id: string; title: string; line: string }
 
 export const MILESTONES: Record<string, MilestoneDef> = {
-  ground50: { id: 'ground50', title: 'Bedrock Glimpsed', line: 'Half the planet\'s face is clear. The ground underneath is red, and a little warm.' },
-  phase2: { id: 'phase2', title: 'Make Air', line: 'The surface is clear enough to build on. Time to give this world a breath. Each region can hold an Air Filter and a set of oxygen stations. Build them where you stand.' },
-  clearsky: { id: 'clearsky', title: 'First Clear Sky', line: 'The brown haze broke today. For one minute, the sky was blue.' },
-  ground100: { id: 'ground100', title: 'Bare Ground', line: 'The last of the old dust is gone. Every hill and crater is visible now.' },
-  phase3: { id: 'phase3', title: 'Bring Water', line: 'There is ice under the rock and air to hold the clouds. Time to make water. Build a Water Tower at the Base and an Ice Melter, then spray clean ground to keep it damp. Sprinklers keep a whole region damp for you.' },
-  firstlake: { id: 'firstlake', title: 'First Lake', line: 'Water is pooling in the low craters. It is very still, and it shows the sky.' },
-  rain: { id: 'rain', title: 'First Rain', line: 'Something tapped on my shell today. Then again. Then everywhere.' },
-  proto2: { id: 'proto2', title: 'Ready for Green', line: 'Habitability 35%. The soil is dark and damp now. Grass arrives in the next build.' },
-  bluesky: { id: 'bluesky', title: 'Blue World', line: 'The whole sky is blue. It looks like the painted tile.' },
+  scrubber: { id: 'scrubber', title: 'Look Up', line: 'The ground around the Base is clean enough to notice the sky. Those brown clouds are where the dust keeps coming from. The Air Scrubber is waiting on the Tool Rack: stand under a cloud and pull it down.' },
+  stable: { id: 'stable', title: 'Ready to Plant', line: 'Clean ground, a clearing sky. This patch of the world is stable enough to hold life. The Tiller, Seed Bag and Watering Can are on the Tool Rack now. Till, sow, water, and wait.' },
+  sick: { id: 'sick', title: 'Too Soon', line: 'The seedlings came up yellow and stopped. The ground here is still too dusty, or the sky too thick. Make the region stable first, then till the sick patch again.' },
+  firstGrass: { id: 'firstGrass', title: 'First Green', line: 'A blade of grass. Then another. I stood very still and watched them for a while.' },
+  station: { id: 'station', title: 'A Second Home', line: 'The first Terraforming Station is standing. It has its own Tool Rack and a bay for bots that will look after this region.' },
+  clearsky: { id: 'clearsky', title: 'First Clear Sky', line: 'The clouds over the Landing Plain are gone. For the first time, the sky is blue.' },
+  automated: { id: 'automated', title: 'It Looks After Itself', line: 'This region has filters and bots for every job. It will stay clean and green now, even while I am away.' },
+  plainGreen: { id: 'plainGreen', title: 'A Lawn', line: 'The Landing Plain is green from edge to edge. Flowers are opening. It is starting to look like a home.' },
+  bluesky: { id: 'bluesky', title: 'Blue World', line: 'Every cloud of dust is gone. The whole sky is blue. It looks like the painted tile.' },
+  allGreen: { id: 'allGreen', title: 'Second Spring', line: 'Green everywhere. Trees on the hills. I bought an ugly rock, and now it is a garden.' },
 };
 
 export const LOG_LINES: Record<string, string> = {
-  boot: 'GARDENER online. Instruction found: make it live.',
+  boot: 'GARDENER online. I bought this rock. Now to make it a home.',
+  rack: 'Vacuum in hand. The dust starts right outside the door.',
   firstSuck: 'Dust collected. There is a great deal more of it.',
-  tankFull: 'Tank full. Time to walk it back to Base. Follow the arrow.',
+  layers: 'Dark dust is thick dust. It comes up one layer at a time, lighter each time.',
+  tankFull: 'Tank full. Time to walk it back to the Base.',
   firstDeposit: 'Refined dust is useful. I will call it Matter.',
-  firstHelper: 'A Crawler Vac is running. It hums. I like the hum.',
+  firstBot: 'A vacuum bot is rolling. It hums. I like the hum.',
   courier: 'The courier drone hums overhead. I can stay out in the dust now.',
-  phase2: 'New task: oxygen. The rock is full of it, just locked away.',
-  firstStation: 'The first station is breathing. Small bubbles, steady.',
-  signal: 'A faint pulse from the far side of the planet. Every 41 seconds. Logging it.',
-  meteor: 'A meteor shard landed nearby. Bright, and full of useful things.',
-  phase3: 'New task: water. The ice is there. It only needs a little warmth.',
-  firstWater: 'The first melter is dripping. I can hear it if I stand very still.',
-  split: 'Damp ground dries out if nobody tends it. A Sprinkler in each region would help.',
-  regress: 'Dust is falling again on ground I already cleaned. The air here needs a filter.',
-  map: 'The Map Room is online. Seven regions. Most of them still under dust.',
+  scrubber: 'New tool: Air Scrubber. Dust falls from the clouds, so the clouds come next.',
+  firstFilter: 'The first Air Filter is breathing in. It will need emptying now and then.',
+  clog: 'An Air Filter is clogged. Walk up to it and empty it, or teach the bots Filter Duty.',
+  stable: 'New tools: Tiller, Seed Bag, Watering Can. Grass, at last.',
+  sick: 'The seeds came up sick. This ground was not ready.',
+  firstGrass: 'Grass. Real grass.',
+  map: 'The Map panel lights up. Seven regions. Most of them still under dust.',
   lab: 'The Science Lab is warm and humming. Research is open.',
+  drone: 'The Drone Bay doors slide open. A little courier is ready.',
 };
