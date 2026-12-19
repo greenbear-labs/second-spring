@@ -204,9 +204,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .act[hidden] { display: none; }
 .act:active, .act.on { transform: translateY(3px); box-shadow: 0 0 0 3px var(--line), 0 1px 0 3px #000; }
-#baseBtn { color: var(--good); box-shadow: 0 0 0 3px var(--good), 0 4px 0 3px #000; animation: bob 1s ease-in-out infinite alternate; }
 @keyframes bob { 50% { transform: translateY(-3px); } }
-#buildBtn { color: var(--air); }
 .act.big {
   width: 96px;
   height: 96px;
@@ -398,3 +396,24 @@ h3 { margin: 12px 0 6px; font-family: var(--ui); font-weight: 500; font-size: 13
 .chart-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
 .slot-note { font-size: 12px; color: var(--quiet); margin: -4px 0 8px; }
 .item.locked { opacity: 0.55; }
+
+/* ---------- Tools and stations ---------- */
+#useBtn { background: var(--tool, #8d8aa6); color: #1a1222; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; font-size: 15px; font-weight: 600; }
+#useBtn img { width: 46px; height: 46px; margin-top: -6px; pointer-events: none; }
+#useBtn.on { filter: brightness(1.2); }
+#actBtn { color: var(--good); box-shadow: 0 0 0 3px var(--good), 0 4px 0 3px #000; animation: bob 1s ease-in-out infinite alternate; max-width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+#tankBox[hidden] { display: none; }
+#regionTag { border-radius: 14px; padding: 4px 12px 6px; }
+#regionTag .tag-top { text-align: center; }
+.stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 6px 0 2px; }
+.stages.compact { gap: 4px; margin: 3px 0 0; min-width: 260px; }
+.stage { display: grid; gap: 2px; font-size: 11px; text-align: center; }
+.stages.compact .stage { font-size: 10px; }
+.stage-bar { height: 7px; border-radius: 99px; background: #090914; overflow: hidden; display: block; }
+.stage-bar > span { display: block; height: 100%; border-radius: 99px; }
+.stage.done .stage-name { color: var(--good); }
+.stage.done .stage-name::before { content: '✓ '; }
+.region-row .stages { grid-column: 1 / 3; }
+.region-row .quiet { opacity: 0.65; }
+.stats.ok { color: var(--good); }
+.item.done { opacity: 0.8; box-shadow: 0 0 0 2px var(--good); }

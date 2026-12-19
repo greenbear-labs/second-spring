@@ -11,11 +11,11 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>Second Spring</title>
-    <meta name="claude:search" content="A cute, smooth third-person 3D game about terraforming a tiny dusty planet. Walk a little robot around the globe with a joystick, vacuum a carpet of dust region by region, carry it back to your lander to refine, and buy upgrades, helper bots, air filters, oxygen stations and sprinklers as the brown sky turns blue. Retro chiptune music, relics and milestones." />
+    <meta name="claude:search" content="A cute, smooth third-person 3D game about turning a tiny dusty planet into a garden. Walk a little robot out of its round Base, take tools off the rack, vacuum layered dust, scrub brown dust clouds out of the sky, then till, sow and water until grass, flowers and trees grow. Build stations and air filters on fixed pads, and teach each region's bots new jobs until it looks after itself." />
   </head>
   <body>
     <div id="app">
-      <canvas id="view" aria-label="The planet. Walk with the joystick and hold the vacuum button to collect dust."></canvas>
+      <canvas id="view" aria-label="The planet. Walk with the joystick and hold the big button to use your tool."></canvas>
 
       <header id="topbar">
         <div class="hab">
@@ -42,10 +42,8 @@
 
       <div id="stick" aria-hidden="true"><div id="knob"></div></div>
       <div id="actions">
-        <button id="baseBtn" class="act" hidden>Base</button>
-        <button id="buildBtn" class="act" hidden>Build</button>
-        <button id="sprayBtn" class="act mid" aria-label="Hold to spray water" hidden>SPRAY</button>
-        <button id="suckBtn" class="act big" aria-label="Hold to vacuum">VAC</button>
+        <button id="actBtn" class="act" hidden></button>
+        <button id="useBtn" class="act big" aria-label="Hold to use the tool in your hands"><span>EMPTY</span></button>
       </div>
 
       <aside id="sheet" hidden>

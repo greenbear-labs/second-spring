@@ -1,12 +1,14 @@
 // The Map Room: a turnable globe of the grid, a card per region, and a chart of progress over time.
-import { MACHINES } from './data.ts';
-import { POINTS, POINT_COUNT, POINT_REGION, REGIONS, REGION_COUNT } from './planet.ts';
+import { BOT_JOBS, TOOLS } from './data.ts';
+import { LAYERS, PADS, POINTS, POINT_COUNT, POINT_REGION, REGIONS, REGION_COUNT } from './planet.ts';
 import * as S from './sim.ts';
 import type { GameState } from './sim.ts';
 import { fmtTime } from './format.ts';
 
-// Validated series colours for the dark panels (ground, air, water).
-export const SERIES = { ground: '#d08a3c', atmos: '#8a7dff', water: '#24b39a' };
+// Validated series colours for the dark panels (ground, sky, grass).
+export const SERIES = { ground: '#d08a3c', sky: '#8a7dff', grass: '#5fbf4a' };
+/** One colour per stage, matching the tool colours. */
+export const STAGE_COLORS = { ground: TOOLS[0].color, sky: TOOLS[1].color, tilled: TOOLS[2].color, seeded: TOOLS[3].color, grass: '#5fbf4a' };
 
 const view = { yaw: 0.6, pitch: 0.5, follow: true };
 
@@ -44,21 +46,29 @@ export function drawGlobe(canvas: HTMLCanvasElement, s: GameState, player: [numb
     const shade = 0.55 + 0.45 * z;
     let [cr, cg, cb] = REGION_RGB[POINT_REGION[i]];
     const d = Math.min(1, s.dust[i] * 1.6);
-    cr += (204 - cr) * d; cg += (180 - cg) * d; cb += (150 - cb) * d;
-    if (s.moist[i] * 255 >= 100) { cr = cr * 0.45 + 36 * 0.55; cg = cg * 0.45 + 179 * 0.55; cb = cb * 0.45 + 154 * 0.55; }
+    const dark = 1 - 0.1 * (Math.ceil(s.dust[i] * LAYERS[i] - 1e-6) - 1);
+    if (d > 0) { cr += (204 * dark - cr) * d; cg += (180 * dark - cg) * d; cb += (150 * dark - cb) * d; }
+    else {
+      const so = s.soil[i];
+      if (so === S.SOIL.GRASS) { cr = 110; cg = 190; cb = 85; }
+      else if (so === S.SOIL.SICK) { cr = 190; cg = 170; cb = 90; }
+      else if (so === S.SOIL.GROWING) { cr = 90; cg = 120; cb = 60; }
+      else if (so >= S.SOIL.TILLED) { cr *= 0.6; cg *= 0.52; cb *= 0.5; }
+    }
     g.fillStyle = `rgb(${cr * shade | 0},${cg * shade | 0},${cb * shade | 0})`;
     // Dots overlap a little so the globe reads as one smooth surface.
     g.beginPath();
     g.arc(size / 2 + x * r, size / 2 - y * r, dot * 0.95, 0, Math.PI * 2);
     g.fill();
   }
-  // Region machines
-  for (const st of s.stations) {
-    const [x, y, z] = proj(normalize(st.at));
-    if (z < 0.05) continue;
-    g.fillStyle = MACHINES.find((m) => m.id === st.id)?.kind === 'filter' ? '#7ff3ff' : '#ffffff';
-    g.beginPath(); g.arc(size / 2 + x * r, size / 2 - y * r, dot * 0.9, 0, Math.PI * 2); g.fill();
-  }
+  // Buildings and empty pads
+  PADS.forEach((pad, k) => {
+    const [x, y, z] = proj(pad.dir);
+    if (z < 0.05) return;
+    const b = s.buildings.find((x) => x.pad === k);
+    g.fillStyle = !b ? 'rgba(255,255,255,0.35)' : b.kind === 'filter' ? '#8a7dff' : '#86d67f';
+    g.beginPath(); g.arc(size / 2 + x * r, size / 2 - y * r, dot * (pad.kind === 'station' ? 1.6 : 1.1), 0, Math.PI * 2); g.fill();
+  });
   // Base and player
   const mark = (p: number[], fill: string, rad: number) => {
     const [x, y, z] = proj(p);
@@ -104,57 +114,61 @@ export function attachDrag(canvas: HTMLCanvasElement, redraw: () => void) {
 }
 export const followPlayer = () => { view.follow = true; };
 
-/** Region machines and limits as one short line. */
-function careLine(s: GameState, r: number) {
-  const parts: string[] = [];
-  for (const m of MACHINES) {
-    if (!m.limit || !S.phaseUnlocked(s, m.phase)) continue;
-    const n = S.countIn(s, m.id, r);
-    if (m.kind === 'filter' || n > 0 || m.id === 'sprinkler') parts.push(`${m.name} ${n}/${m.limit}`);
-  }
-  return parts.join(' · ');
+/** True when a region has filters and bots for every job, so it looks after itself. */
+export const regionSafe = (s: GameState, r: number) => S.automated(s, r);
+
+/** The five stages of a region as a row of small bars: Dust, Sky, Till, Seed, Grass. */
+export function stageBars(s: GameState, r: number, compact = false): string {
+  const st = S.regionStages(s, r);
+  const parts: [string, number, string][] = [
+    ['Dust', st.ground, STAGE_COLORS.ground], ['Sky', st.sky, STAGE_COLORS.sky], ['Till', st.tilled, STAGE_COLORS.tilled],
+    ['Seed', st.seeded, STAGE_COLORS.seeded], ['Grass', st.grass, STAGE_COLORS.grass],
+  ];
+  return `<div class="stages${compact ? ' compact' : ''}">${parts.map(([n, v, c]) =>
+    `<div class="stage${v >= 0.999 ? ' done' : ''}" title="${n} ${Math.round(v * 100)}%"><span class="stage-bar"><span style="width:${Math.round(v * 100)}%;background:${c}"></span></span><span class="stage-name">${n}</span></div>`).join('')}</div>`;
 }
 
-/** True when a region is clean and has the machines to stay that way. */
-export function regionSafe(s: GameState, r: number) {
-  const st = S.stats(s).regions[r];
-  const clean = st.clean >= st.sections * 0.9;
-  return clean && S.hasFilter(s, r) && (!s.flags.phase3 || S.countIn(s, 'sprinkler', r) > 0);
+/** What to do next in a region, in a few words. */
+export function regionNext(s: GameState, r: number): string {
+  const st = S.regionStages(s, r);
+  if (S.automated(s, r)) return st.grass >= 0.999 ? 'Green and looked after. Nothing left to do.' : 'Automated: the bots will finish it.';
+  if (st.ground < 0.85) return 'Vacuum the dust carpet.';
+  if (S.airShare(s, r) > 0.25) return S.hasTool(s, 'scrubber') ? 'Scrub the dust clouds out of the sky.' : 'Keep vacuuming: the Air Scrubber comes next.';
+  if (!S.hasTool(s, 'tiller')) return 'Stable!';
+  if (st.sick > 0.01) return 'Some grass is sick. Till it again.';
+  if (st.tilled < 0.9) return 'Stable: till the clean ground.';
+  if (st.seeded < 0.9) return 'Sow seed on the tilled rows.';
+  if (st.grass < 0.9) return 'Water the seed and let it grow.';
+  return 'Build filters and teach the bots every job to keep it.';
 }
 
 export function regionCards(s: GameState): string {
-  const st = S.stats(s);
   return REGIONS.map((reg, r) => {
-    const rs = st.regions[r];
-    const air = Math.min(1, s.air[r] / S.regionAirStart(r));
-    const falling = !S.hasFilter(s, r) && air > 0.03;
     const safe = regionSafe(s, r);
-    const bar = (label: string, v: number, col: string) =>
-      `<span>${label}</span><span class="bar" role="img" aria-label="${label} ${Math.round(v * 100)}%"><span style="width:${Math.round(v * 100)}%;background:${col}"></span></span>`;
+    const stable = S.regionStable(s, r);
+    const f = S.filtersIn(s, r).length;
+    const c = s.care[r];
+    const care = `${r === 0 ? 'Base' : S.stationBuilt(s, r) ? 'Station built' : 'No station yet'} · Filters ${f}/2 · Bots ${c.bots} · Jobs ${c.jobs.length}/${BOT_JOBS.length}`;
     return `<div class="region-row${safe ? ' safe' : ''}">
       <div class="rname"><i style="background:${reg.ground}"></i>${reg.name}</div>
-      <div class="rstat">${rs.clean}/${rs.sections} sections clean${safe ? ' · <span style="color:var(--good)">cared for</span>' : ''}</div>
-      <div class="bars">
-        ${bar('Clean', rs.clean / rs.sections, SERIES.ground)}
-        ${bar('Air dust', air, '#a8a3c0')}
-        ${s.flags.phase3 ? bar('Damp', Math.min(1, rs.damp / 0.85), SERIES.water) : ''}
-      </div>
-      <div class="care">${falling ? '<span style="color:var(--warn)">Dust is falling here.</span> ' : ''}${S.phaseUnlocked(s, 2) ? careLine(s, r) : reg.blurb}</div>
+      <div class="rstat">${safe ? '<span style="color:var(--good)">looks after itself</span>' : stable ? '<span style="color:var(--good)">stable</span>' : `${Math.round(S.thickness(r) * 10) / 10}x dust`}</div>
+      ${stageBars(s, r)}
+      <div class="care">${regionNext(s, r)} <span class="quiet">${care}</span></div>
     </div>`;
   }).join('');
 }
 
 /** Line chart of the three Habitability parts over play time, with a hover readout. */
 export function progressChart(s: GameState): string {
-  const h = s.history.length > 1 ? s.history : [{ t: 0, hab: 0, ground: 0, atmos: 0, water: 0 }, ...s.history];
+  const h = s.history.length > 1 ? s.history : [{ t: 0, hab: 0, ground: 0, sky: 0, grass: 0 }, ...s.history];
   const W = 320, H = 130, L = 30, Rr = 72, T = 8, B = 20;
   const t0 = h[0].t, t1 = Math.max(h[h.length - 1].t, t0 + 60);
   const x = (t: number) => L + ((t - t0) / (t1 - t0)) * (W - L - Rr);
   const y = (v: number) => T + (1 - v) * (H - T - B);
-  const series: { key: 'ground' | 'atmos' | 'water'; name: string; show: boolean }[] = [
+  const series: { key: 'ground' | 'sky' | 'grass'; name: string; show: boolean }[] = [
     { key: 'ground', name: 'Ground', show: true },
-    { key: 'atmos', name: 'Air', show: !!s.flags.phase2 },
-    { key: 'water', name: 'Water', show: !!s.flags.phase3 },
+    { key: 'sky', name: 'Sky', show: S.hasTool(s, 'scrubber') },
+    { key: 'grass', name: 'Grass', show: S.hasTool(s, 'tiller') },
   ];
   const grid = [0, 0.5, 1].map((v) => `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,0.08)"/><text x="${L - 4}" y="${y(v) + 3}" fill="#a8a3c0" font-size="9" text-anchor="end">${v * 100}%</text>`).join('');
   const lines = series.filter((se) => se.show).map((se) => {
@@ -168,7 +182,7 @@ export function progressChart(s: GameState): string {
   for (let i = 1; i < ends.length; i++) if (ends[i].yy - ends[i - 1].yy < 11) ends[i].yy = ends[i - 1].yy + 11;
   const labels = ends.map((e) => `<text x="${W - Rr + 6}" y="${e.yy + 3}" fill="#ece6d8" font-size="10">${e.se.name} ${Math.round(e.v * 100)}%</text>`).join('');
   const xl = `<text x="${L}" y="${H - 5}" fill="#a8a3c0" font-size="9">${fmtTime(t0)}</text><text x="${W - Rr}" y="${H - 5}" fill="#a8a3c0" font-size="9" text-anchor="end">${fmtTime(t1)} played</text>`;
-  const data = encodeURIComponent(JSON.stringify(h.map((p) => [p.t, p.ground, p.atmos, p.water])));
+  const data = encodeURIComponent(JSON.stringify(h.map((p) => [p.t, p.ground, p.sky, p.grass])));
   return `<svg viewBox="0 0 ${W} ${H}" class="progress-chart" data-series="${data}" data-l="${L}" data-r="${Rr}" data-w="${W}" role="img" aria-label="Habitability parts over time">
     ${grid}${lines}${labels}${xl}
     <line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="rgba(255,255,255,0.4)" visibility="hidden"/>
@@ -192,7 +206,7 @@ export function attachChartHover(root: HTMLElement, out: HTMLElement) {
     for (const r of rows) if (Math.abs(r[0] - t) < Math.abs(best[0] - t)) best = r;
     const cx = L + ((best[0] - t0) / (t1 - t0)) * (W - L - Rr);
     cross.setAttribute('x1', String(cx)); cross.setAttribute('x2', String(cx)); cross.setAttribute('visibility', 'visible');
-    out.textContent = `At ${fmtTime(best[0])}: Ground ${Math.round(best[1] * 100)}% · Air ${Math.round(best[2] * 100)}% · Water ${Math.round(best[3] * 100)}%`;
+    out.textContent = `At ${fmtTime(best[0])}: Ground ${Math.round(best[1] * 100)}% · Sky ${Math.round(best[2] * 100)}% · Grass ${Math.round(best[3] * 100)}%`;
   };
   svg.addEventListener('pointermove', show);
   svg.addEventListener('pointerdown', show);

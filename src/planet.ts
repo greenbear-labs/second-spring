@@ -3,7 +3,7 @@
 // The surface is a geodesic sphere of about 10,000 points. Every point carries its own dust and moisture.
 // Points are grouped into ~170 sections, and sections into 7 named regions. The player never sees the grid,
 // but progress (sections cleared, regions cared for) is counted on it.
-import { PLANET_RADIUS as R } from './data.ts';
+import { PAD_RADIUS, PLANET_RADIUS as R, REGION_MAX_LAYERS } from './data.ts';
 
 export type V = [number, number, number];
 
@@ -45,20 +45,18 @@ export interface RegionDef {
   center: V;
   /** Ground colour once the dust is gone. */
   ground: string;
-  /** How deep the dust lies here, relative to the Landing Plain. Later regions are richer. */
-  richness: number;
 }
 
 const ring = (deg: number, y: number): V => norm([Math.cos((deg * Math.PI) / 180), y, Math.sin((deg * Math.PI) / 180)]);
 
 export const REGIONS: RegionDef[] = [
-  { id: 'plain', name: 'Landing Plain', blurb: 'Flat, quiet ground around the Base.', center: [0, 1, 0], ground: '#c98d5e', richness: 0.5 },
-  { id: 'rocky', name: 'Rocky Valley', blurb: 'A long valley full of tumbled boulders.', center: ring(0, 0.3), ground: '#a0705a', richness: 6 },
-  { id: 'dunes', name: 'Glass Dunes', blurb: 'Rippled dunes that glitter when the sun is low.', center: ring(120, 0.3), ground: '#e2b878', richness: 25 },
-  { id: 'craters', name: 'Crater Fields', blurb: 'Old impact bowls, some deep enough to hold a lake.', center: ring(240, 0.3), ground: '#b88878', richness: 80 },
-  { id: 'mesas', name: 'Red Mesas', blurb: 'Flat-topped hills in bands of red stone.', center: ring(60, -0.55), ground: '#c45c3e', richness: 250 },
-  { id: 'vents', name: 'Vent Highlands', blurb: 'High, warm ground. Something breathes under it.', center: ring(200, -0.55), ground: '#8a6478', richness: 700 },
-  { id: 'frost', name: 'Frost Basin', blurb: 'A low, cold bowl at the bottom of the world.', center: [0, -1, 0], ground: '#d8dbe8', richness: 2000 },
+  { id: 'plain', name: 'Landing Plain', blurb: 'Flat, quiet ground around the Base.', center: [0, 1, 0], ground: '#c98d5e' },
+  { id: 'rocky', name: 'Rocky Valley', blurb: 'A long valley full of tumbled boulders.', center: ring(0, 0.3), ground: '#a0705a' },
+  { id: 'dunes', name: 'Glass Dunes', blurb: 'Rippled dunes that glitter when the sun is low.', center: ring(120, 0.3), ground: '#e2b878' },
+  { id: 'craters', name: 'Crater Fields', blurb: 'Old impact bowls, some deep enough to hold a lake.', center: ring(240, 0.3), ground: '#b88878' },
+  { id: 'mesas', name: 'Red Mesas', blurb: 'Flat-topped hills in bands of red stone.', center: ring(60, -0.55), ground: '#c45c3e' },
+  { id: 'vents', name: 'Vent Highlands', blurb: 'High, warm ground. Something breathes under it.', center: ring(200, -0.55), ground: '#8a6478' },
+  { id: 'frost', name: 'Frost Basin', blurb: 'A low, cold bowl at the bottom of the world.', center: [0, -1, 0], ground: '#d8dbe8' },
 ];
 export const REGION_COUNT = REGIONS.length;
 
@@ -117,8 +115,11 @@ export function heightAt(d: V): number {
   const w = regionWeights(d);
   let h = 0;
   for (let i = 0; i < REGION_COUNT; i++) if (w[i] > 0.002) h += w[i] * regionHeight(i, d);
-  const flat = Math.min(1, Math.max(0, (d[1] - 0.975) / 0.015));
-  return h * (1 - flat * flat * (3 - 2 * flat));
+  // Flat floor under the Base (about 8 m around the pole), and a flat pad at every region's station spot.
+  const ss = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
+  let flat = ss((d[1] - 0.968) / 0.014);
+  for (let i = 1; i < REGION_COUNT; i++) flat = Math.max(flat, ss((dot(d, REGIONS[i].center) - 0.9925) / 0.004));
+  return h * (1 - flat);
 }
 
 // ---------------------------------------------------------------- geodesic grid
@@ -239,3 +240,54 @@ export const regionAt = (d: V) => POINT_REGION[pointAt(norm(d))];
 
 /** Metres between two directions along the surface. */
 export const surfaceDistance = (a: V, b: V) => Math.acos(Math.max(-1, Math.min(1, dot(norm(a), norm(b))))) * R;
+
+// ---------------------------------------------------------------- thick dust
+
+/** How many layers of dust each point starts with: 1 almost everywhere, thicker in dark patches (x3, x5, x7). */
+export const LAYERS = Uint8Array.from(POINTS, (p, i) => {
+  const r = POINT_REGION[i];
+  const max = REGION_MAX_LAYERS[r];
+  // Keep the ground right around the Base thin so the first minutes are quick.
+  if (r === 0 && p[1] > Math.cos(15 / R)) return 1;
+  const n = noise(p[0] * 7 + 31, p[1] * 7 + 5, p[2] * 7 + 17);
+  // Far regions have more of their ground under thick dust.
+  if (n > 0.7 - 0.03 * r) return max;
+  if (n > 0.6 - 0.04 * r) return max >= 5 ? 3 : r > 0 ? 2 : 1;
+  return 1;
+});
+
+// ---------------------------------------------------------------- build pads
+
+/** Fixed spots where buildings can go. Clean the ground around a pad and you can build on it. */
+export interface PadDef { kind: 'station' | 'filter'; region: number; dir: V; slot: number }
+
+/** Moves direction `d` along the surface by `metres` toward compass angle `deg` (0 = toward the north pole). */
+function offset(d: V, metres: number, deg: number): V {
+  const up: V = Math.abs(d[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+  const e = norm([up[0] - d[0] * dot(up, d), up[1] - d[1] * dot(up, d), up[2] - d[2] * dot(up, d)]);
+  const w: V = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
+  const a = (deg * Math.PI) / 180, t = metres / R;
+  const dirT: V = [e[0] * Math.cos(a) + w[0] * Math.sin(a), e[1] * Math.cos(a) + w[1] * Math.sin(a), e[2] * Math.cos(a) + w[2] * Math.sin(a)];
+  return norm([d[0] * Math.cos(t) + dirT[0] * Math.sin(t), d[1] * Math.cos(t) + dirT[1] * Math.sin(t), d[2] * Math.cos(t) + dirT[2] * Math.sin(t)]);
+}
+
+export const PADS: PadDef[] = (() => {
+  const out: PadDef[] = [];
+  REGIONS.forEach((reg, r) => {
+    // The Landing Plain's station is the Base itself.
+    if (r > 0) out.push({ kind: 'station', region: r, dir: reg.center, slot: 0 });
+    const dist = r === 0 ? 16 : 11;
+    for (let k = 0; k < 2; k++) {
+      let deg = r === 0 ? 70 + k * 150 : 40 + k * 180;
+      let d = offset(reg.center, dist, deg);
+      for (let tries = 0; tries < 12 && regionOfDir(d) !== r; tries++) { deg += 30; d = offset(reg.center, dist * 0.8, deg); }
+      out.push({ kind: 'filter', region: r, dir: d, slot: k });
+    }
+  });
+  return out;
+})();
+/** Grid points under each pad. */
+export const PAD_POINTS: number[][] = PADS.map((p) => pointsNear(p.dir, PAD_RADIUS / R).slice());
+export const stationPad = (r: number) => PADS.findIndex((p) => p.kind === 'station' && p.region === r);
+/** Where each region's bots live: the Base for the Landing Plain, the station pad elsewhere. */
+export const regionHome = (r: number): V => (r === 0 ? [0, 1, 0] : REGIONS[r].center);
